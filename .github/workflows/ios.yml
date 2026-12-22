@@ -1,0 +1,99 @@
+# The iOS build of the mirror repo (see tools/mirror.sh). Generated from hrun-live's
+# .github/workflows/phone-ios.yml with the paths moved to the repo root: edit both together.
+name: iOS (unsigned)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: 1
+      COCOAPODS_DISABLE_STATS: 1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: pods-${{ runner.os }}-
+
+      - run: xcodebuild -version
+
+      - run: npm ci
+
+      - name: Check the Swift rules against the shared cases
+        working-directory: modules/race
+        run: |
+          swiftc ios/RaceRules.swift ios-tests/main.swift -o "$RUNNER_TEMP/race-rules"
+          "$RUNNER_TEMP/race-rules" race-rules.cases.json
+
+      - name: Generate the Xcode project and install pods
+        run: |
+          npx expo prebuild --platform ios --no-install
+          ls ios
+          pod install --project-directory=ios
+
+      - name: Compile without signing
+        run: |
+          set -o pipefail
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "workspace=$WS scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WS" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E 'error:|\*\* BUILD|warning: .*[Rr]ace'
+
+      - name: Pack the .ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP"/build/Build/Products/Release-iphoneos/*.app "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/phone-test-unsigned.ipa" Payload
+
+      - name: Check the built app
+        run: |
+          APP=$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)
+          P="$APP/Info.plist"
+          pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$P" 2>&1; }
+          echo "CFBundleIdentifier: $(pb CFBundleIdentifier)"
+          echo "MinimumOSVersion: $(pb MinimumOSVersion)"
+          echo "UIBackgroundModes:"; pb UIBackgroundModes
+          echo "NSLocationWhenInUseUsageDescription: $(pb NSLocationWhenInUseUsageDescription)"
+          echo "NSLocalNetworkUsageDescription: $(pb NSLocalNetworkUsageDescription)"
+          BIN="$APP/$(pb CFBundleExecutable)"
+          lipo -info "$BIN"
+          echo "--- native module symbols"
+          nm "$BIN" 2>/dev/null | grep -E 'RaceModule|RaceRunner|RaceStore|RaceRules|Speaker' | head -10 || true
+          strings "$BIN" | grep -E 'RaceModule|RaceRunner' | head -5 || true
+          ls -l "$GITHUB_WORKSPACE/phone-test-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: phone-ios
+          path: |
+            ${{ github.workspace }}/phone-test-unsigned.ipa
+            ${{ runner.temp }}/xcodebuild.log
+          retention-days: 7

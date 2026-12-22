@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Prueba HRun Live",
+    "slug": "phone-test",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "platforms": ["android", "ios"],
+    "android": {
+      "package": "app.hudsn.live.prueba",
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.VIBRATE"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "app.hudsn.live.prueba",
+      "infoPlist": {
+        "UIBackgroundModes": ["location", "audio"],
+        "NSLocationWhenInUseUsageDescription": "La ubicación mantiene despierta la app con la pantalla bloqueada. No se guarda ni se envía.",
+        "NSLocalNetworkUsageDescription": "Para preguntar a la dirección de prueba de la red de casa.",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true },
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    }
+  }
+}

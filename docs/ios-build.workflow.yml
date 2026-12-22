@@ -1,0 +1,80 @@
+# DRAFT. It is not under .github/, so GitHub does not run it, and nobody has run it yet.
+#
+# What it would do: compile the iPhone half on one of GitHub's Macs, without signing it, and leave an
+# .ipa to download. The .ipa does not install as it is: the tool that puts it on the iPhone (iloader,
+# Sideloadly or AltServer) signs it with an Apple account.
+#
+# To use it: copy it to .github/workflows/ios-test-app.yml on the default branch and start it by hand
+# from the Actions tab. In a private repository it spends paid macOS minutes beyond the free ones.
+name: iOS test app (unsigned)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Expo 58 asks for Xcode 26.4 or later.
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: phone
+    env:
+      EXPO_NO_TELEMETRY: 1
+      COCOAPODS_DISABLE_STATS: 1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: phone/package-lock.json
+
+      - run: xcodebuild -version
+
+      - run: npm ci
+
+      - name: Check the Swift rules against the shared cases
+        working-directory: phone/modules/race
+        run: |
+          swiftc ios/RaceRules.swift ios-tests/main.swift -o "$RUNNER_TEMP/race-rules"
+          "$RUNNER_TEMP/race-rules" race-rules.cases.json
+
+      - name: Generate the Xcode project
+        run: |
+          npx expo prebuild --platform ios --no-install
+          pod install --project-directory=ios
+
+      - name: Compile without signing
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/PruebaHRunLive.xcworkspace \
+            -scheme PruebaHRunLive \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E 'error:|warning: .*race|BUILD'
+
+      - name: Pack the .ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP"/build/Build/Products/Release-iphoneos/*.app "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry ../prueba-sin-firmar.ipa Payload
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-test-app
+          path: |
+            ${{ runner.temp }}/prueba-sin-firmar.ipa
+            ${{ runner.temp }}/xcodebuild.log
+          retention-days: 7

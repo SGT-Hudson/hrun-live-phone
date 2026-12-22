@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.hudsn.live.race'
+version = '1.0.0'
+
+android {
+  namespace 'app.hudsn.live.race'
+  // The tests run on the same build that goes into the APK, which spares compiling everything twice.
+  testBuildType 'release'
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.13.1'
+
+  testImplementation 'junit:junit:4.13.2'
+  // android.jar only has stubs of org.json for the tests that run on the computer.
+  testImplementation 'org.json:json:20240303'
+}

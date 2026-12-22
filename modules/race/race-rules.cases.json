@@ -1,0 +1,80 @@
+{
+  "messages": [
+    {
+      "name": "the first answer only says where to start from",
+      "steps": [{ "last": 41, "ids": [], "take": [], "since": 41 }]
+    },
+    {
+      "name": "messages made before the test are never taken, even if the first answer brings them",
+      "steps": [
+        { "last": 41, "ids": [40, 41], "take": [], "since": 41 },
+        { "last": 42, "ids": [42], "take": [42], "since": 42 }
+      ]
+    },
+    {
+      "name": "the same answer twice gives each message once",
+      "steps": [
+        { "last": 41, "ids": [], "take": [], "since": 41 },
+        { "last": 42, "ids": [42], "take": [42], "since": 42 },
+        { "last": 42, "ids": [42], "take": [], "since": 42 }
+      ]
+    },
+    {
+      "name": "several at once come out in order and without repeats",
+      "steps": [
+        { "last": 41, "ids": [], "take": [], "since": 41 },
+        { "last": 44, "ids": [44, 42, 43, 42], "take": [42, 43, 44], "since": 44 }
+      ]
+    },
+    {
+      "name": "a late answer with an old id changes nothing",
+      "steps": [
+        { "last": 41, "ids": [], "take": [], "since": 41 },
+        { "last": 43, "ids": [42, 43], "take": [42, 43], "since": 43 },
+        { "last": 42, "ids": [42], "take": [], "since": 43 }
+      ]
+    },
+    {
+      "name": "a restarted service goes on from the id it had saved",
+      "resume": 43,
+      "steps": [{ "last": 45, "ids": [43, 44, 45], "take": [44, 45], "since": 45 }]
+    }
+  ],
+  "expired": [
+    { "name": "before its time", "expires": 120000, "server": 119999, "expired": false },
+    { "name": "at its time", "expires": 120000, "server": 120000, "expired": true },
+    { "name": "after its time", "expires": 120000, "server": 500000, "expired": true }
+  ],
+  "clock": [
+    {
+      "name": "the server's hour is the one in the middle of the request",
+      "answers": [{ "sent": 1000, "received": 1200, "now": 900000 }],
+      "at": 6200,
+      "server": 905100
+    },
+    {
+      "name": "each quick answer sets the clock again",
+      "answers": [
+        { "sent": 1000, "received": 1200, "now": 900000 },
+        { "sent": 6000, "received": 6100, "now": 905500 }
+      ],
+      "at": 6100,
+      "server": 905550
+    },
+    {
+      "name": "a slow answer does not move a clock that is already set",
+      "answers": [
+        { "sent": 1000, "received": 1200, "now": 900000 },
+        { "sent": 6000, "received": 13000, "now": 905000 }
+      ],
+      "at": 13200,
+      "server": 912100
+    },
+    {
+      "name": "a slow answer is better than no clock",
+      "answers": [{ "sent": 1000, "received": 9000, "now": 900000 }],
+      "at": 9000,
+      "server": 904000
+    }
+  ]
+}
