@@ -50,7 +50,8 @@ export function BeforeScreen({ status, session, onStart, onUnlink, onDetails, on
   };
 
   return (
-    <Page>
+    // The question comes from outside, at the top: with the list scrolled down it would not be seen.
+    <Page key={question ? "asked" : "list"}>
       <View>
         <Say as="h" accessibilityRole="header">Antes de salir</Say>
         <Say as="sub">{session.startAt === null ? session.label : `${session.label} · sales a las ${hour(session.startAt)}`}</Say>

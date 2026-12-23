@@ -53,9 +53,12 @@ class Speaker(
   private var held = false
   private var closed = false
 
-  /** Whether other music sounds. While the voice itself does, what was true before it. */
+  /**
+   * Whether other music sounds. While the voice itself does, and between two messages in a row, what was
+   * true before them: the phone takes the end of the voice for music.
+   */
   var music = false
-    get() = if (current == null) phone.isMusicPlaying else field
+    get() = if (current == null && !focus) phone.isMusicPlaying else field
     private set
 
   // Like a navigator: the system lowers the player by itself and puts it back afterwards.
@@ -89,7 +92,7 @@ class Speaker(
     if (engine == Engine.BROKEN) connect()
     if (engine != Engine.READY) return
 
-    val otherMusic = phone.isMusicPlaying
+    val otherMusic = music
     val speech = script.next() ?: return releaseFocus()
     current = speech
     music = otherMusic
