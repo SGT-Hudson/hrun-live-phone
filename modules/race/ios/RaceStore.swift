@@ -120,8 +120,12 @@ final class RaceStore {
   private static let logs = 3
 
   private static let folder: URL = {
-    let place = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("race")
+    var place = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("race")
     try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+    // The logs do not leave the phone unless he shares them, and a backup is leaving it.
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? place.setResourceValues(values)
     return place
   }()
 
