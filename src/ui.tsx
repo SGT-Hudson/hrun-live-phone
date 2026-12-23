@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Image, type ImageSourcePropType, Pressable, ScrollView, StyleSheet, Text, type TextProps, useWindowDimensions, View } from "react-native";
+import { type ReactNode, useRef } from "react";
+import { Image, type ImageSourcePropType, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, type TextProps, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Row } from "./checklist.ts";
@@ -17,11 +17,17 @@ type Say = TextProps & { as?: keyof typeof words };
 
 export const Say = ({ as = "text", style, ...rest }: Say) => <Text {...rest} style={[words[as], style]} />;
 
-/** A whole screen. What does not fit, with the largest letters or the smallest phone, is reached by scrolling. */
-export function Page({ children }: { children: ReactNode }) {
+/**
+ * A whole screen. What does not fit, with the largest letters or the smallest phone, is reached by scrolling.
+ * `foot`: something at its foot has been asked, and it goes there by itself.
+ */
+export function Page({ children, foot = false }: { children: ReactNode; foot?: boolean }) {
   const { top, bottom } = useSafeAreaInsets();
+  const scroll = useRef<ScrollViewInstance>(null);
   return (
     <ScrollView
+      ref={scroll}
+      onContentSizeChange={() => foot && scroll.current?.scrollToEnd()}
       style={styles.page}
       contentContainerStyle={[styles.content, { paddingTop: top + 20, paddingBottom: bottom + 18 }]}
       keyboardShouldPersistTaps="handled"
@@ -64,14 +70,18 @@ export function Button({ title, onPress, kind = "plain", size = "normal", disabl
   );
 }
 
+/** With letters this large two things side by side leave each other no room for a whole word: one goes under the other. */
+const useLarge = () => useWindowDimensions().fontScale > 1.3;
+
 /** A question in the place where it was asked, so that a finger on the move does not have to look for it. */
 export function Question({ text, no, yes, onNo, onYes }: { text: string; no: string; yes: string; onNo: () => void; onYes: () => void }) {
+  const large = useLarge();
   return (
     <Card>
       <Say as="ask" accessibilityLiveRegion="polite">{text}</Say>
-      <View style={styles.two}>
-        <View style={styles.half}><Button title={no} onPress={onNo} size="tall" /></View>
-        <View style={styles.half}><Button title={yes} onPress={onYes} kind="dark" size="tall" /></View>
+      <View style={[styles.two, large && styles.under]}>
+        <View style={!large && styles.half}><Button title={no} onPress={onNo} size="tall" /></View>
+        <View style={!large && styles.half}><Button title={yes} onPress={onYes} kind="dark" size="tall" /></View>
       </View>
     </Card>
   );
@@ -83,15 +93,12 @@ const MARKS: Record<Row["is"], { image: ImageSourcePropType; name: string }> = {
   todo: { image: require("../assets/todo.png"), name: "Pendiente" },
 };
 
-/** From here on a button beside the text leaves it no room for its words. */
-const LARGE = 1.3;
-
 export function CheckRow({ row, first, children }: { row: Row; first: boolean; children?: ReactNode }) {
-  const { fontScale } = useWindowDimensions();
+  const large = useLarge();
   const { image, name } = MARKS[row.is];
   return (
-    <View style={[styles.row, !first && styles.line]}>
-      <View style={[styles.what, fontScale > LARGE && styles.whole]} accessible accessibilityLabel={`${row.title}. ${name}: ${row.text}`}>
+    <View style={[styles.row, !first && styles.line, large && styles.under]}>
+      <View style={[styles.what, !large && styles.beside]} accessible accessibilityLabel={`${row.title}. ${name}: ${row.text}`}>
         <Image source={image} style={styles.mark} />
         <View style={styles.grow}>
           <Say as="title">{row.title}</Say>
@@ -137,10 +144,11 @@ const styles = StyleSheet.create({
   off: { opacity: 0.4 },
   two: { flexDirection: "row", gap: 8, marginTop: 6 },
   half: { flex: 1 },
-  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingVertical: 11 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 11 },
+  under: { flexDirection: "column", alignItems: "stretch" },
   line: { borderTopWidth: 1, borderTopColor: RULE },
-  what: { flexDirection: "row", gap: 12, flexGrow: 1, flexShrink: 1, flexBasis: 170 },
-  whole: { flexBasis: "100%" },
+  what: { flexDirection: "row", gap: 12 },
+  beside: { flex: 1 },
   mark: { width: 22, height: 22, marginTop: 1 },
   grow: { flex: 1 },
 });

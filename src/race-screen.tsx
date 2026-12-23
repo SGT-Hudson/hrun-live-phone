@@ -21,7 +21,7 @@ export function RaceScreen({ status, session, onStop, onDetails }: Props) {
   const { wrong, title, detail } = raceState(status);
   const { last, mutedMs, battery } = status;
   return (
-    <Page>
+    <Page foot={stopping}>
       {session && <Say as="sub">{session.label}</Say>}
       <View>
         <View style={styles.state}>
