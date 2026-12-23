@@ -27,6 +27,10 @@ public enum Fake {
   public nonisolated(unsafe) static var inCall = false
   /// The synthesiser takes what it is given and never speaks of it again.
   public nonisolated(unsafe) static var voiceHangs = false
+  /// The next synthesiser that is made never answers, whatever it is asked: only another one will.
+  public nonisolated(unsafe) static var nextIsDead = false
+  /// How many times letting the session go still answers that it is busy [doc: `isBusy`].
+  public nonisolated(unsafe) static var busy = 0
   public nonisolated(unsafe) static var ports: [AVAudioSession.Port] = [.headphones]
   /// Whether `write` also tells the delegate that it started and finished: Apple does not say
   /// (forum 678287 is about using the two together).
@@ -42,6 +46,8 @@ public enum Fake {
     activationFails = false
     inCall = false
     voiceHangs = false
+    nextIsDead = false
+    busy = 0
     ports = [.headphones]
     writeCallsDelegate = false
     engines = []
@@ -75,6 +81,13 @@ public enum Fake {
     for player in engine.players { player.stop() }
     NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
   }
+
+  /// The engine is stopped and nobody says so.
+  public static func stopQuietly(_ engine: AVAudioEngine) {
+    engine.isRunning = false
+  }
+
+  public static var isSessionActive: Bool { AVAudioSession.shared.active }
 
   static func call(_ what: String) {
     calls.append(what)
@@ -454,6 +467,9 @@ open class AVAudioSession: NSObject {
   /// `class let interruptionNotification: NSNotification.Name`
   public static let interruptionNotification = NSNotification.Name("AVAudioSessionInterruptionNotification")
 
+  /// `class let mediaServicesWereResetNotification: NSNotification.Name`
+  public static let mediaServicesWereResetNotification = NSNotification.Name("AVAudioSessionMediaServicesWereResetNotification")
+
   /// `class func sharedInstance() -> AVAudioSession`
   public static func sharedInstance() -> AVAudioSession { shared }
 
@@ -486,7 +502,8 @@ open class AVAudioSession: NSObject {
     let running = Fake.engines.filter(\.isRunning)
     self.active = false
     Fake.call("session inactive\(options.contains(.notifyOthersOnDeactivation) ? " notify" : "")")
-    if !running.isEmpty {
+    if !running.isEmpty || Fake.busy > 0 {
+      Fake.busy = max(0, Fake.busy - 1)
       running.forEach { $0.isRunning = false }
       throw NSError(domain: NSOSStatusErrorDomain, code: 560_030_580)
     }
@@ -553,12 +570,17 @@ open class AVSpeechSynthesizer: NSObject {
   /// `var usesApplicationAudioSession: Bool { get set }`
   public var usesApplicationAudioSession = true
 
-  override public init() {}
+  private let isDead: Bool
+
+  override public init() {
+    isDead = Fake.nextIsDead
+    Fake.nextIsDead = false
+  }
 
   /// `func speak(_ utterance: AVSpeechUtterance)`: here it starts and ends a moment later.
   public func speak(_ utterance: AVSpeechUtterance) {
     Fake.call("speak")
-    guard !Fake.voiceHangs else { return }
+    guard !Fake.voiceHangs, !isDead else { return }
     DispatchQueue.global().async { [weak self] in
       guard let self else { return }
       self.delegate?.speechSynthesizer(self, didStart: utterance)
@@ -574,6 +596,7 @@ open class AVSpeechSynthesizer: NSObject {
   /// `func write(_ utterance: AVSpeechUtterance, toBufferCallback bufferCallback: @escaping AVSpeechSynthesizer.BufferCallback)`
   public func write(_ utterance: AVSpeechUtterance, toBufferCallback bufferCallback: @escaping AVSpeechSynthesizer.BufferCallback) {
     Fake.call("write")
+    guard !isDead else { return }
     Fake.render(utterance.speechString, bufferCallback)
     guard Fake.writeCallsDelegate else { return }
     DispatchQueue.global().async { [weak self] in

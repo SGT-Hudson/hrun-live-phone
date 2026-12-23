@@ -21,8 +21,13 @@ class Linked(context: Context) {
    */
   fun ask() {
     val store = RaceStore(context)
-    if (asking || isRacing() || store.session == null) return
-    val exchange = store.exchange() ?: return store.forget(RaceService.UNLINKED)
+    if (asking || isRacing(store) || store.session == null) return
+    val exchange = store.exchange()
+    if (exchange == null) {
+      // If it is only for now, the screen asks again in a while.
+      if (store.isKeyLost) store.forget(RaceService.UNLINKED)
+      return
+    }
     val rules = RaceRules(SystemClock.elapsedRealtime(), store.rules)
     val told = rules.batch()
     asking = true
@@ -30,7 +35,7 @@ class Linked(context: Context) {
       main.post {
         asking = false
         // A race that began meanwhile has the reports now, and another link its own key.
-        if (!isRacing() && store.isLinked(exchange)) onOutcome(store, rules, told.size, outcome)
+        if (!isRacing(store) && store.isLinked(exchange)) onOutcome(store, rules, told.size, outcome)
       }
     }
   }
@@ -42,11 +47,13 @@ class Linked(context: Context) {
       outcome is Outcome.Answered -> {
         RaceStatus.answeredAt = SystemClock.elapsedRealtime()
         outcome.answer.session?.let(store::describe)
+        // A race that begins without coverage asks from here.
+        rules.waited(outcome.answer.last)
       }
-      code == 401 -> store.forget(RaceService.UNLINKED)
-      code == 410 -> store.forget(RaceService.OVER)
+      code == 401 -> return store.forget(RaceService.UNLINKED)
+      code == 410 -> return store.forget(RaceService.OVER)
     }
-    if (told > 0 && (outcome is Outcome.Answered || code == 400)) {
+    if (outcome is Outcome.Answered || code == 400) {
       rules.settled(told)
       store.rules = rules.saved()
     }
@@ -54,7 +61,7 @@ class Linked(context: Context) {
 
   /** «Desenlazar este móvil»: it is not linked from now on, and the server hears of it as soon as it can. */
   fun unlink() {
-    RaceStore(context).leave()
+    RaceStore(context).unlink()
     leave()
   }
 
@@ -64,8 +71,14 @@ class Linked(context: Context) {
    */
   fun leave() {
     main.removeCallbacks(again)
-    val exchange = RaceStore(context).leaving().firstOrNull() ?: return
     if (leaving) return
+    val store = RaceStore(context)
+    val exchange = store.leaving().firstOrNull()
+    if (exchange == null) {
+      if (store.isLeaving) store.left(null)
+      if (store.isLeaving) main.postDelayed(again, AGAIN_MS)
+      return
+    }
     leaving = true
     exchange.leave { outcome ->
       main.post {
@@ -80,7 +93,8 @@ class Linked(context: Context) {
     }
   }
 
-  private fun isRacing() = RaceStatus.service != null || RaceStatus.starting
+  /** Also a race that the phone closed and that has not come back yet: its queue is not to be touched. */
+  private fun isRacing(store: RaceStore) = RaceStatus.service != null || RaceStatus.starting || store.running
 
   private companion object {
     const val AGAIN_MS = 15_000L

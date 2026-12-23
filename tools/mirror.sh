@@ -6,7 +6,8 @@
 #   phone/tools/mirror.sh            # from anywhere inside the hrun-live checkout
 #
 # What goes: `git archive HEAD:phone` (every file in git under phone/ is public from then on), plus
-# .github/workflows/ios.yml from tools/mirror-ios.yml. One commit per snapshot, no history of
+# .github/workflows/ios.yml from tools/mirror-ios.yml, minus the script that builds and signs the APK, which
+# is for this machine. One commit per snapshot, no history of
 # hrun-live. Commits are authored with GitHub's no-reply address, never a personal one. The mirror is deleted or made private after the race.
 set -euo pipefail
 
@@ -26,6 +27,7 @@ trap 'rm -rf "$work"' EXIT
 gh repo clone "$REPO" "$work/repo" -- --quiet
 find "$work/repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 git -C "$top" archive "HEAD:phone" | tar -x -C "$work/repo"
+rm "$work/repo/tools/build-apk.sh"
 mkdir -p "$work/repo/.github/workflows"
 cp "$top/phone/tools/mirror-ios.yml" "$work/repo/.github/workflows/ios.yml"
 

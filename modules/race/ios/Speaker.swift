@@ -9,6 +9,44 @@ protocol Script: AnyObject {
   func failed()
 }
 
+/// One sentence and no more: «Probar la voz», and the goodbye of a race that ends by itself. `then` gets
+/// `said` or `failed`, once.
+final class OneSentence: Script {
+  /// For a voice that never answers. In the middle of a call it would wait for its end.
+  static let longestS = 20.0
+
+  /// Whoever makes it keeps it here, and has to close it.
+  var speaker: Speaker?
+  private let text: String
+  private var given = false
+  private var over = false
+  private let then: (String) -> Void
+
+  init(_ text: String, then: @escaping (String) -> Void) {
+    self.text = text
+    self.then = then
+  }
+
+  func ready() -> Bool { !given }
+
+  func next() -> Speech? {
+    given = true
+    return Speech(what: .message, text: text, message: nil)
+  }
+
+  func began() {}
+
+  func ended() { finish("said") }
+
+  func failed() { finish("failed") }
+
+  private func finish(_ how: String) {
+    guard !over else { return }
+    over = true
+    then(how)
+  }
+}
+
 /// How the voice is made to sound. «Detalles» chooses one and every line the voice writes says which, so
 /// that one build can try the three with the screen locked.
 enum VoiceVariant: String {
@@ -49,14 +87,18 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   /// In a call, or something like it. When it ends iOS says so, but not always.
   private static let callS = 15.0
 
+  /// Who has the session active. There is only one session: what a closed speaker still had to do with it
+  /// must not take it from the one that came after.
+  private weak static var owner: Speaker?
+
   let variant: VoiceVariant
-  private let synthesizer = AVSpeechSynthesizer()
-  private let voice = Speaker.spanish()
+  private var synthesizer = AVSpeechSynthesizer()
+  private var voice = Speaker.spanish()
   private let session = AVAudioSession.sharedInstance()
   private weak var script: Script?
   private let report: Report
   /// B and C.
-  private let engine: Engine?
+  private var engine: Engine?
 
   private var current: Speech?
   /// A: what is being said. A late word about an earlier one is not about it.
@@ -76,6 +118,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   /// C: that the loop does not play is written once, and not each time that it is tried.
   private var toldCold = false
   private var observers: [NSObjectProtocol] = []
+  private var engineObserver: NSObjectProtocol?
 
   init(variant: VoiceVariant, script: Script, report: @escaping Report) {
     self.variant = variant
@@ -83,17 +126,38 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     self.report = { event, speech, fields in
       report(event, speech, fields.merging(["variant": variant.rawValue]) { own, _ in own })
     }
-    engine = variant == .a ? nil : Engine(silence: variant == .c)
+    engine = Self.engine(for: variant)
     super.init()
+    setUp()
+    listenToTheAudio()
+    // At «Empezar», with the app in front.
+    warmUp()
+  }
+
+  private static func engine(for variant: VoiceVariant) -> Engine? {
+    variant == .a ? nil : Engine(silence: variant == .c)
+  }
+
+  private func setUp() {
     // The app's own session, and not one of the system's, so that `audio` in UIBackgroundModes covers it.
     synthesizer.usesApplicationAudioSession = true
     // Only A listens to it. In B and C what counts is what the engine plays, and a `didFinish` there
     // would start the next message while this one still sounds.
     if variant == .a { synthesizer.delegate = self }
-    self.report("voice", nil, ["ok": voice != nil, "name": voice?.identifier, "why": voice == nil ? "no Spanish voice" : nil])
-    listenToTheAudio()
-    // At «Empezar», with the app in front.
-    warmUp()
+    engine.map(listen)
+    report("voice", nil, ["ok": voice != nil, "name": voice?.identifier, "why": voice == nil ? "no Spanish voice" : nil])
+  }
+
+  /// A voice that does not answer is not going to: what makes the sound is thrown away and made again, as
+  /// Kotlin connects again. Nothing of a message is under way.
+  private func rebuild() {
+    synthesizer.delegate = nil
+    engine?.stop()
+    warm = false
+    synthesizer = AVSpeechSynthesizer()
+    voice = Self.spanish()
+    engine = Self.engine(for: variant)
+    setUp()
   }
 
   /// The voices that iOS gives to an app are the ones it has on the phone: none needs the network.
@@ -136,6 +200,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     retry?.cancel()
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
+    engineObserver.map(NotificationCenter.default.removeObserver)
+    engineObserver = nil
     // First: what they say from now on belongs to no message.
     rendering = nil
     utterance = nil
@@ -175,14 +241,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     wake()
   }
 
-  /// The script decides whether it is worth another try.
-  private func onFailed(_ speech: Speech, _ why: String, _ fields: [String: Any?] = [:]) {
+  /// The script decides whether it is worth another try. `broken`: it would fail in the same way.
+  private func onFailed(_ speech: Speech, _ why: String, _ fields: [String: Any?] = [:], broken: Bool = false) {
     let started = begun
     forget()
     synthesizer.stopSpeaking(at: .immediate)
     engine?.stopSpeech()
     script?.failed()
     report("sayfail", speech, fields.merging(["why": why, "started": started]) { own, _ in own })
+    if broken { rebuild() }
     // The music comes back meanwhile.
     deactivate(triesLeft: 3)
     if !held { later(Self.againS) }
@@ -210,6 +277,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
       )
       try session.setActive(true)
+      Self.owner = self
       return true
     } catch {
       let code = (error as NSError).code
@@ -229,6 +297,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   /// Gives the music back. Right after speaking the system may still say that the session is busy.
   private func deactivate(triesLeft: Int) {
+    // Another speaker has the session now, and lets it go when it is done.
+    if let owner = Self.owner, owner !== self { active = false }
     guard active, current == nil else {
       // When the session could not be activated the engine may still be running on its own. C goes
       // back to its silence all the same.
@@ -240,6 +310,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     do {
       try session.setActive(false, options: .notifyOthersOnDeactivation)
       active = false
+      Self.owner = nil
       warmUp()
     } catch {
       report("audio", nil, ["why": "not deactivated", "code": (error as NSError).code])
@@ -264,10 +335,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   /// Between messages: a mixing session, which lowers nothing, and the loop.
   private func warmUp() {
-    guard variant == .c, let engine, !closed, !held, !warm, current == nil else { return }
+    // The engine is asked too: something may have stopped it without telling.
+    guard variant == .c, let engine, !closed, !held, !(warm && engine.isSilencePlaying), current == nil else { return }
+    warm = false
     do {
       try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
       try session.setActive(true)
+      Self.owner = self
       try engine.playSilence()
       warm = true
       toldCold = false
@@ -299,18 +373,28 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     warmUp()
   }
 
+  /// A change of output stops the engine by itself, and says so here.
+  private func listen(to engine: Engine) {
+    let center = NotificationCenter.default
+    engineObserver.map(center.removeObserver)
+    engineObserver = center.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine.engine, queue: .main
+    ) { [weak self] _ in
+      guard let self, !self.closed else { return }
+      self.report("audio", self.current, ["why": "engine stopped"])
+      self.restoreSilence()
+    }
+  }
+
   private func listenToTheAudio() {
     let center = NotificationCenter.default
-    if let engine {
-      // A change of output stops the engine by itself, and says so here.
-      observers.append(center.addObserver(
-        forName: .AVAudioEngineConfigurationChange, object: engine.engine, queue: .main
-      ) { [weak self] _ in
-        guard let self, !self.closed else { return }
-        self.report("audio", self.current, ["why": "engine stopped"])
-        self.restoreSilence()
-      })
-    }
+    // Apple: every audio object made before it is dead, and the session has lost its settings.
+    observers.append(center.addObserver(
+      forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self, !self.closed else { return }
+      self.onReset()
+    })
     observers.append(center.addObserver(
       forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
     ) { [weak self] notice in
@@ -327,6 +411,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     warm = false
     hold()
     if let speech = current { onFailed(speech, "interrupted") }
+  }
+
+  private func onReset() {
+    report("audio", current, ["why": "media services reset"])
+    active = false
+    if let speech = current { return onFailed(speech, "media services reset", broken: true) }
+    rebuild()
+    warmUp()
+    wake()
   }
 
   private func onCallOver() {
@@ -401,11 +494,11 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     onEnded(job.speech)
   }
 
-  private func fail(_ job: Rendering, _ why: String, code: Int? = nil) {
+  private func fail(_ job: Rendering, _ why: String, code: Int? = nil, broken: Bool = false) {
     // Enough to tell a voice that never ended from one that stopped halfway.
     onFailed(job.speech, why, [
       "code": code, "scheduled": job.scheduled, "played": job.played, "rendered": job.rendered, "ms": Int(job.seconds * 1000),
-    ])
+    ], broken: broken)
   }
 
   /// Gives the message up if it has not ended the margin after the sound it has so far would have.
@@ -416,7 +509,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     let left = max(0, job.seconds - sounded) + Self.marginS
     DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self] in
       guard let self, self.rendering === job, job.alarm == alarm else { return }
-      self.fail(job, job.startedAt == nil ? "nothing rendered in time" : "no end")
+      self.fail(job, job.startedAt == nil ? "nothing rendered in time" : "no end", broken: true)
     }
   }
 
@@ -461,7 +554,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     let mine = alarm
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.silentVoiceS) { [weak self] in
       guard let self, self.alarm == mine, let speech = self.current else { return }
-      self.onFailed(speech, "no answer from the voice")
+      self.onFailed(speech, "no answer from the voice", broken: true)
     }
   }
 }
@@ -580,6 +673,8 @@ private final class Engine {
 
   /// The speech is playing on a running engine.
   var isPlaying: Bool { engine.isRunning && speech.isPlaying }
+
+  var isSilencePlaying: Bool { engine.isRunning && silence?.isPlaying == true }
 
   func fits(_ format: AVAudioFormat) -> Bool { connected == format }
 

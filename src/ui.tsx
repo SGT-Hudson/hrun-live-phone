@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Image, type ImageSourcePropType, Pressable, ScrollView, StyleSheet, Text, type TextProps, View } from "react-native";
+import { Image, type ImageSourcePropType, Pressable, ScrollView, StyleSheet, Text, type TextProps, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Row } from "./checklist.ts";
@@ -83,11 +83,15 @@ const MARKS: Record<Row["is"], { image: ImageSourcePropType; name: string }> = {
   todo: { image: require("../assets/todo.png"), name: "Pendiente" },
 };
 
+/** From here on a button beside the text leaves it no room for its words. */
+const LARGE = 1.3;
+
 export function CheckRow({ row, first, children }: { row: Row; first: boolean; children?: ReactNode }) {
+  const { fontScale } = useWindowDimensions();
   const { image, name } = MARKS[row.is];
   return (
     <View style={[styles.row, !first && styles.line]}>
-      <View style={styles.what} accessible accessibilityLabel={`${row.title}. ${name}: ${row.text}`}>
+      <View style={[styles.what, fontScale > LARGE && styles.whole]} accessible accessibilityLabel={`${row.title}. ${name}: ${row.text}`}>
         <Image source={image} style={styles.mark} />
         <View style={styles.grow}>
           <Say as="title">{row.title}</Say>
@@ -136,6 +140,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingVertical: 11 },
   line: { borderTopWidth: 1, borderTopColor: RULE },
   what: { flexDirection: "row", gap: 12, flexGrow: 1, flexShrink: 1, flexBasis: 170 },
+  whole: { flexBasis: "100%" },
   mark: { width: 22, height: 22, marginTop: 1 },
   grow: { flex: 1 },
 });

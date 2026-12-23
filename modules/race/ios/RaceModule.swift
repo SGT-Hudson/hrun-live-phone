@@ -4,10 +4,8 @@ import UIKit
 /// What the screens can ask of the native half. The same functions exist in Kotlin. Its work is done on the main thread.
 public class RaceModule: Module {
   private static let trialText = "Kilómetro 1. Vas según el plan."
-  /// In the middle of a call the voice would wait for its end.
-  private static let trialS = 20.0
 
-  private var trial: Trial?
+  private var trial: OneSentence?
 
   public func definition() -> ModuleDefinition {
     Name("Race")
@@ -16,7 +14,9 @@ public class RaceModule: Module {
 
     AsyncFunction("link") { (address: String, key: String, session: String, code: String) in
       guard !self.isRacing else { return }
-      RaceStore().link(address: address, key: key, session: session, code: code)
+      try RaceStore().link(address: address, key: key, session: session, code: code)
+      // The one it had, if any.
+      Linked.shared.leave()
       RaceStatus.shared.change {
         $0.answers = nil
         $0.answeredAt = nil
@@ -64,6 +64,8 @@ public class RaceModule: Module {
         "answers": fields.answers,
         "last": last,
         "mutedMs": max(0, fields.mutedUntil - now),
+        "output": Phone.output,
+        "voiceFails": fields.voiceFails,
         "battery": fields.battery,
         "hasLog": store.logFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false,
         "variant": store.variant.rawValue,
@@ -128,7 +130,7 @@ public class RaceModule: Module {
   private func testVoice() {
     endTrial()
     RaceStatus.shared.change { $0.trial = "speaking" }
-    let trial = Trial(Self.trialText) { [weak self] how in
+    let trial = OneSentence(Self.trialText) { [weak self] how in
       RaceStatus.shared.change { $0.trial = how }
       // Later: the voice is still telling it.
       DispatchQueue.main.async { self?.endTrial() }
@@ -138,44 +140,12 @@ public class RaceModule: Module {
       if event == "say" { RaceStatus.shared.change { $0.volume = fields["vol"] as? Int } }
     }
     trial.speaker?.wake()
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.trialS) { [weak trial] in trial?.failed() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + OneSentence.longestS) { [weak trial] in trial?.failed() }
   }
 
   private func endTrial() {
     trial?.speaker?.close()
     trial = nil
     RaceStatus.shared.change { if $0.trial == "speaking" { $0.trial = nil } }
-  }
-}
-
-private final class Trial: Script {
-  var speaker: Speaker?
-  private let text: String
-  private var given = false
-  private var over = false
-  private let then: (String) -> Void
-
-  init(_ text: String, then: @escaping (String) -> Void) {
-    self.text = text
-    self.then = then
-  }
-
-  func ready() -> Bool { !given }
-
-  func next() -> Speech? {
-    given = true
-    return Speech(what: .message, text: text, message: nil)
-  }
-
-  func began() {}
-
-  func ended() { finish("said") }
-
-  func failed() { finish("failed") }
-
-  private func finish(_ how: String) {
-    guard !over else { return }
-    over = true
-    then(how)
   }
 }

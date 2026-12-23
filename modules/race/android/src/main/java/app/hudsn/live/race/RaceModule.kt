@@ -32,6 +32,8 @@ class RaceModule : Module() {
     AsyncFunction("link") { address: String, key: String, session: String, code: String ->
       if (!isRacing()) {
         RaceStore(context).link(address, key, session, code)
+        // The one it had, if any.
+        linked.leave()
         RaceStatus.answers = null
         RaceStatus.answeredAt = null
         RaceStatus.trial = null
@@ -80,13 +82,16 @@ class RaceModule : Module() {
       if (!isRacing()) {
         endTrial()
         RaceStatus.trial = "speaking"
-        val script = Trial()
+        val script = OneSentence(TRIAL_TEXT) { how ->
+          RaceStatus.trial = how
+          // Posted: the voice is still telling it.
+          main.post(::endTrial)
+        }
         trial = Speaker(context, script) { event, _, fields ->
           // An engine that does not start, or that has no Spanish: it is not going to get better by waiting.
           if (event == "voice" && fields.toMap()["ok"] == false) script.failed()
         }
-        // In the middle of a call the voice would wait for its end.
-        main.postDelayed(script::failed, TRIAL_MS)
+        main.postDelayed(script::failed, OneSentence.LONGEST_MS)
       }
     }.runOnQueue(Queues.MAIN)
 
@@ -96,6 +101,7 @@ class RaceModule : Module() {
       val store = RaceStore(context)
       val service = RaceStatus.service
       val last = service?.last
+      val phone = Phone(context)
       mapOf(
         "session" to store.session,
         "code" to store.code,
@@ -106,11 +112,13 @@ class RaceModule : Module() {
         "answers" to RaceStatus.answers,
         "last" to last?.let { mapOf("text" to it.text, "at" to it.at) },
         "mutedMs" to (service?.mutedMs ?: 0),
-        "battery" to Phone(context).battery().percent,
+        "output" to phone.output().kind,
+        "voiceFails" to (service?.voiceFails == true),
+        "battery" to phone.battery().percent,
         "hasLog" to (store.logFile?.exists() == true),
         "variant" to RaceService.VARIANT,
         "keepAwake" to store.keepAwake,
-        "version" to Phone(context).version,
+        "version" to phone.version,
       )
     }
 
@@ -181,33 +189,6 @@ class RaceModule : Module() {
 
   private fun isRacing() = RaceStatus.service != null || RaceStatus.starting
 
-  /** «Probar la voz»: one sentence, over the music, and the engine is let go. */
-  private inner class Trial : Script {
-    private var given = false
-    private var over = false
-
-    override fun ready() = !given
-
-    override fun next(): Speech {
-      given = true
-      return Speech(Speech.What.MESSAGE, TRIAL_TEXT, null)
-    }
-
-    override fun began() = Unit
-
-    override fun ended() = over("said")
-
-    override fun failed() = over("failed")
-
-    private fun over(how: String) {
-      if (over) return
-      over = true
-      RaceStatus.trial = how
-      // Posted: the voice is still telling it.
-      main.post(::endTrial)
-    }
-  }
-
   private fun endTrial() {
     trial?.close()
     trial = null
@@ -237,7 +218,6 @@ class RaceModule : Module() {
   }
 
   private companion object {
-    const val TRIAL_MS = 20_000L
     const val TRIAL_TEXT = "Kilómetro 1. Vas según el plan."
   }
 }

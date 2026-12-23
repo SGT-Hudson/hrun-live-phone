@@ -55,7 +55,7 @@ export function DetailsScreen({ status, onBack, onShare }: Props) {
           <View style={styles.setting}>
             <View style={styles.grow}>
               <Say as="title">Mantener despierto el procesador</Say>
-              <Say as="sub">Solo si los mensajes llegan tarde con el móvil bloqueado. Gasta más batería.</Say>
+              <Say as="sub">Con el móvil bloqueado y sin música, sin esto los mensajes pueden llegar tarde. Gasta algo más de batería.</Say>
             </View>
             <Switch
               value={status.keepAwake}

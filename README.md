@@ -52,9 +52,8 @@ Node 22.18 or later (`nvm use 22`).
 
 `android/` and `ios/` are generated: change `app.config.ts` or the module, never them.
 
-**The signing key.** The APK is signed with a key that never changes, in `.superpowers/phone-signing/` of the main
-checkout (out of git; `PHONE_SIGNING` for another place). An APK signed with another one does not install over it. There
-is no other copy: without it the next version cannot be an update.
+**The signing key.** The APK is signed with a key that never changes: one signed with another does not install over it.
+It is not in git, and `docs/operations.md` says about it what there is to know.
 
 ## How it works
 
@@ -73,17 +72,29 @@ the phone's own speaker are silence, not delay; three minutes without an answer 
 **Nothing is said twice, and nothing is lost quietly.** The queue, `since` and the reports are saved after each
 change and before the voice gets anything. If the phone kills the app in the middle of a message, that one is told
 as failed (nobody knows how much was heard) and the ones waiting are said when it comes back, if they are still in time.
+«Empezar» without coverage is the same: a linked phone that waits keeps the last id of each answer, and the race asks
+from there. What was made before «Empezar» is not said, and is told as not said.
 
 **Where the key is.** Android: encrypted with a key of the Android Keystore. iPhone: in the Keychain, only for this
 phone. It is given to the native half once and never comes back to JavaScript, nor goes into the log. «Desenlazar»
-moves it to a list of keys still to be taken out (`DELETE /api/phone/pair`), kept in the same place and tried again
-while the app is open and each time it opens, until the server says 200.
+moves it to a list of keys still to be taken out (`DELETE /api/phone/pair`), and so does linking it to another race. The
+list is kept in the same place and tried again while the app is open and each time it opens, until the server says 200.
 
 **Android.** Foreground service of type `mediaPlayback`. It has no daily limit (`dataSync` is cut at six hours),
 and it is the one that the rules of Android 17 for [background audio][bg] ask for. The music goes down with
 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, like a navigator. A foreground service does not keep the processor awake: Android's
-guide says to [take a wake lock][awake] if that would spoil the work. It is a switch in «Detalles», off by default
-and written in the log, until the street test says whether it is needed.
+guide says to [take a wake lock][awake] if that would spoil the work, and it would: with the screen locked and no music
+playing, the pause between two calls stops with the processor. So it is taken from «Empezar» on, for 9 hours at most. A switch in
+«Detalles» leaves it out, and the log says how it was.
+
+**When nothing is read, it says so.** With no headphones, or with a voice that does not answer (`VoiceHealth`: two
+failures in a row), the screen and Android's notification stop saying «Escuchando». A voice that gives no answer is
+thrown away and made again, and on the iPhone also when iOS starts its audio services again.
+
+**When the race ends by itself** (401, 410, or the key is lost) it is told aloud, once, if there are headphones, and in
+a notification that sounds: «Se ha parado», a channel of its own on Android; on the iPhone only if notifications are
+allowed, which the app never asks for. A safe of the phone that fails once does not end anything: it is asked again at
+the next turn.
 
 **iPhone.** iOS stops an app that is not on the screen unless it gets its location, so it asks for a rough one and only
 counts the fixes: where the phone is is never kept nor sent. If iOS closes the app there is no way back by itself: when it is opened
@@ -110,14 +121,15 @@ boot, `s` the server's time. It carries no words of any message, no key and no a
 |---|---|
 | `start`, `restart`, `stop`, `found dead`, `destroyed`, `cut` | The race. `restart` is going on after the app was closed; `exit` is why it had ended. `cut`: Android did not let the service come back |
 | `phone`, `voice` | What it runs on, and with which voice |
-| `base` | First answer: only messages after `last` are said |
+| `base` | The first answer since the app was opened: only messages after `last` are said |
 | `req` | A call: `ok`, `ms`, and `why` when it fails |
 | `msg`, `say`, `said`, `sayfail` | A message: arrived, starts to sound, finished, failed. `what` tells a repeat and the phone's own phrases apart. On the iPhone in B and C, `say` carries `format`, and `sayfail` how far it got |
 | `done` | What the server is told of a message: 1 said, 2 dropped, 3 the voice failed, 4 in silence; and `lag` |
 | `tap` | «Repetir» and «Silenciar» |
 | `asleep`, `gap` | The app did nothing, or got no answer, for 10 s more than the pause between calls. `cpu` is how much of it the processor was suspended |
 | `bat` | Every minute. `slept` is how long the processor has been suspended since boot; `fixes`, how many locations came |
-| `screen`, `app`, `doze`, `saver`, `net`, `audio`, `awake`, `location` | What the phone does |
+| `audio` | Something about the sound that is not a message: `why` says what. `output`: other headphones, or none (`out`) |
+| `screen`, `app`, `doze`, `saver`, `net`, `awake`, `location` | What the phone does |
 
 What the log cannot know is whether a person heard it: `say` comes from the voice engine, and Android 17 can silence
 an app without telling it.

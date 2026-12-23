@@ -9,21 +9,41 @@ enum Vault {
     case leaving
   }
 
-  static func read(_ item: Item) -> String? {
+  enum Opened: Equatable {
+    case text(String)
+    /// It is not here and will not be: a backup put on another phone.
+    case lost
+    /// The Keychain did not answer as it should, or the phone has not been unlocked yet. It may the next time.
+    case notNow
+  }
+
+  struct Failure: Error {
+    let code: OSStatus
+  }
+
+  static func read(_ item: Item) -> Opened {
     var query = place(item)
     query[kSecReturnData] = true
     var found: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
+    switch SecItemCopyMatching(query as CFDictionary, &found) {
+    case errSecSuccess: return (found as? Data).flatMap { String(data: $0, encoding: .utf8) }.map(Opened.text) ?? .lost
+    case errSecItemNotFound: return .lost
+    default: return .notNow
+    }
   }
 
-  static func write(_ text: String?, _ item: Item) {
+  /// Throws when it could not be kept, and what there was is still there.
+  static func write(_ text: String, _ item: Item) throws {
+    let value: [CFString: Any] = [
+      kSecValueData: Data(text.utf8), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+    ]
+    var code = SecItemUpdate(place(item) as CFDictionary, value as CFDictionary)
+    if code == errSecItemNotFound { code = SecItemAdd(place(item).merging(value) { _, new in new } as CFDictionary, nil) }
+    guard code == errSecSuccess else { throw Failure(code: code) }
+  }
+
+  static func erase(_ item: Item) {
     SecItemDelete(place(item) as CFDictionary)
-    guard let text else { return }
-    var new = place(item)
-    new[kSecValueData] = Data(text.utf8)
-    new[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    SecItemAdd(new as CFDictionary, nil)
   }
 
   private static func place(_ item: Item) -> [CFString: Any] {

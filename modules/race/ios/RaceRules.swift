@@ -94,12 +94,14 @@ final class RaceRules {
     var lag: Int?
   }
 
-  /// The last id that was dealt with; nil right after «Empezar».
+  /// The last id that was dealt with, also while waiting for a race; nil when no answer has said it yet.
   private(set) var since: Int?
   private(set) var last: Last?
   /// Seconds between two calls, as the server says.
   private(set) var every = RaceRules.everyS
 
+  /// When «Empezar» was, until the first answer of the race.
+  private var beganAt: Int?
   private var waiting: [Waiting] = []
   private var reports: [Report] = []
   private var current: Current?
@@ -126,6 +128,11 @@ final class RaceRules {
 
   // MARK: - What happens
 
+  /// An answer to a linked phone that waits: what comes after `last` is for the race that begins next.
+  func waited(_ last: Int) {
+    since = max(since ?? 0, last)
+  }
+
   /// A 200 of the server. `sent` and `at` are times since boot.
   func answered(sent: Int, at: Int, _ answer: Answer) {
     setClock(sent: sent, received: at, now: answer.now)
@@ -138,13 +145,18 @@ final class RaceRules {
     if let words = answer.late { late = words }
     if let words = answer.net { net = words }
 
+    // Nothing from before «Empezar» is said. Only now is it known when that was for the server.
+    let began = beganAt.flatMap { serverTime(at: $0) }
+    beganAt = nil
     guard let from = since else {
       since = answer.last
       return
     }
     var seen = Set<Int>()
     let fresh = answer.messages.filter { $0.id > from && seen.insert($0.id).inserted }.sorted { $0.id < $1.id }
-    for message in fresh { arrived(message, at: at, now: answer.now) }
+    for message in fresh {
+      if let began, message.made < began { report(message, Self.dropped) } else { arrived(message, at: at, now: answer.now) }
+    }
     // Also past what is not for the voice, and past what could not be read.
     since = max(from, answer.last, fresh.last?.id ?? from)
   }
@@ -316,6 +328,15 @@ final class RaceRules {
 
   // MARK: - What outlives the process
 
+  /// «Empezar»: what a new race starts from, given what was saved until then. It asks for what came after
+  /// the last answer even if the race begins without coverage. What the server has not been told of an
+  /// earlier race still goes, and nothing else of it stays.
+  static func begin(_ saved: [String: Any]?, at: Int) -> [String: Any] {
+    var new: [String: Any] = ["beganAt": at, "reports": saved?["reports"] ?? []]
+    new["since"] = saved?["since"]
+    return new
+  }
+
   func saved() -> [String: Any] {
     var all: [String: Any] = [
       "every": every,
@@ -328,6 +349,7 @@ final class RaceRules {
       "net": net,
     ]
     all["since"] = since
+    all["beganAt"] = beganAt
     all["current"] = current?.waiting?.message.id
     all["toldOfflineAt"] = toldOfflineAt
     if let last { all["last"] = last.message.json.merging(["text": last.text, "at": last.at]) { own, _ in own } }
@@ -336,6 +358,8 @@ final class RaceRules {
 
   private func restore(_ saved: [String: Any], _ at: Int) {
     since = saved.int("since")
+    // As with the silence: after a restart of the phone it would be in the future.
+    beganAt = saved.int("beganAt").map { min($0, at) }
     every = saved.int("every") ?? Self.everyS
     for one in saved["waiting"] as? [[String: Any]] ?? [] {
       guard let message = Message(one), let until = one.int("until") else { continue }
@@ -382,6 +406,28 @@ final class RaceRules {
   /// Until the first answer brings the server's.
   private static let lateWords = ["Hace 1 minuto, ", "Hace {n} minutos, "]
   private static let netWords = ["Sin conexión.", "Vuelve la conexión."]
+}
+
+/// Whether what is given to the voice is heard, from what the voice itself tells: for the screen.
+struct VoiceHealth {
+  private var isThere = true
+  private var failures = 0
+
+  /// One message that fails may be the phone's doing. Two in a row are the voice's.
+  var isBroken: Bool { !isThere || failures >= 2 }
+
+  /// One event of the voice, as it goes into the log. Only a message said to the end proves that it works.
+  mutating func told(_ event: String, ok: Bool?, why: String?) {
+    switch event {
+    case "voice": isThere = ok == true
+    case "said":
+      isThere = true
+      failures = 0
+    // A call: the voice is not to blame.
+    case "sayfail" where why != "interrupted": failures += 1
+    default: break
+    }
+  }
 }
 
 extension Message {

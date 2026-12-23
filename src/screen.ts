@@ -34,11 +34,18 @@ export function onLink(status: Pick<RaceStatus, "session" | "running" | "code">,
 /** Over this without an answer it is no longer listening. At most it asks every fifteen seconds. */
 const OFFLINE_MS = 30_000;
 
-export function raceState({ silentMs, answeredAgoMs }: Pick<RaceStatus, "silentMs" | "answeredAgoMs">): { offline: boolean; title: string; detail: string } {
-  if (silentMs !== null && silentMs > OFFLINE_MS) {
-    return { offline: true, title: "Sin conexión", detail: `Desde hace ${ago(silentMs)}. Te leo lo que llegue a tiempo.` };
-  }
-  return { offline: false, title: "Escuchando", detail: answeredAgoMs === null ? "Esperando la primera respuesta" : `Respuesta hace ${ago(answeredAgoMs)}` };
+/** Android's notification says the same: `State` in `RaceService.kt`. */
+export function raceState({ silentMs, answeredAgoMs, output, voiceFails }: Pick<RaceStatus, "silentMs" | "answeredAgoMs" | "output" | "voiceFails">): {
+  wrong: boolean;
+  title: string;
+  detail: string;
+} {
+  const cut = silentMs !== null && silentMs > OFFLINE_MS ? ago(silentMs) : null;
+  const answer = answeredAgoMs === null ? "Esperando la primera respuesta" : `Respuesta hace ${ago(answeredAgoMs)}`;
+  const deaf = output === "speaker" ? "Sin auriculares" : voiceFails ? "La voz falla" : null;
+  if (deaf !== null) return { wrong: true, title: `${deaf}: no te leo nada`, detail: cut === null ? answer : `Sin conexión desde hace ${cut}` };
+  if (cut !== null) return { wrong: true, title: "Sin conexión", detail: `Desde hace ${cut}. Te leo lo que llegue a tiempo.` };
+  return { wrong: false, title: "Escuchando", detail: answer };
 }
 
 /** Said on «Enlazar» when it was the server who ended the link. */

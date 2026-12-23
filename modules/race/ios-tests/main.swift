@@ -34,6 +34,8 @@ for one in cases["races"]! {
     let at = step["at"] as! Int
     let name = "\(one["name"]!), at \(at)"
     if step["relaunch"] != nil { rules = relaunched(rules, at: at) }
+    if let last = step["waited"] as? Int { rules.waited(last) }
+    if step["begin"] != nil { rules = RaceRules(at: at, saved: RaceRules.begin(rules.saved(), at: at)) }
     if let answer = step["answer"] as? [String: Any] { rules.answered(sent: at, at: at, Answer(answer)!) }
     if let minutes = step["mute"] as? Int { rules.mute(at: at, ms: minutes * 60_000) }
     if step["unmute"] != nil { rules.unmute() }
@@ -59,6 +61,14 @@ for one in cases["clock"]! {
     rules.setClock(sent: answer["sent"]!, received: answer["received"]!, now: answer["now"]!)
   }
   expect(one["name"], rules.serverTime(at: one["at"] as! Int), one["server"] as? Int)
+}
+
+for one in cases["voice"]! {
+  var voice = VoiceHealth()
+  for event in one["told"] as! [[String: Any]] {
+    voice.told(event["e"] as! String, ok: event["ok"] as? Bool, why: event["why"] as? String)
+  }
+  expect(one["name"], voice.isBroken, one["broken"] as! Bool)
 }
 
 print("\(checked) checks, \(failed) failed")

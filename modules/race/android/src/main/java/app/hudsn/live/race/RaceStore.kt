@@ -2,6 +2,7 @@ package app.hudsn.live.race
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.core.content.edit
 import java.io.File
 import org.json.JSONException
@@ -23,8 +24,9 @@ class RaceStore(private val context: Context) {
   val running: Boolean get() = prefs.getBoolean("running", false)
   val logFile: File? get() = prefs.getString("log", null)?.let { File(context.filesDir, it) }
 
+  /** Without it the pause between two calls stops with the processor: with no music and the screen off, that is for minutes. */
   var keepAwake: Boolean
-    get() = prefs.getBoolean("keepAwake", false)
+    get() = prefs.getBoolean("keepAwake", true)
     set(value) = prefs.edit { putBoolean("keepAwake", value) }
 
   /** The queue, the reports the server does not have yet, and where the last call left off. */
@@ -36,22 +38,27 @@ class RaceStore(private val context: Context) {
     }
     set(value) = save { putString("rules", value?.toString()) }
 
-  fun link(address: String, key: String, session: String, code: String) = save {
-    putString("address", address)
-    putString("key", Vault.lock(key))
-    putString("session", session)
-    putString("code", code)
-    remove("ended")
-    remove("rules")
-    putBoolean("running", false)
+  /** The link it had, if any, waits to be taken out as with «Desenlazar». Throws, and changes nothing, when the key cannot be kept. */
+  fun link(address: String, key: String, session: String, code: String) {
+    val locked = Vault.lock(key)
+    save {
+      leave()
+      putString("address", address)
+      putString("key", locked)
+      putString("session", session)
+      putString("code", code)
+    }
   }
 
-  /** Who to call, or null when the phone is not linked or its key cannot be read. */
+  /** Who to call, or null when the phone is not linked or its key cannot be read, now or ever: see [isKeyLost]. */
   fun exchange(): Exchange? {
     val address = prefs.getString("address", null) ?: return null
-    val key = prefs.getString("key", null)?.let(Vault::open) ?: return null
-    return Exchange(address, key)
+    val key = prefs.getString("key", null)?.let(Vault::open) as? Vault.Opened.Text ?: return null
+    return Exchange(address, key.text)
   }
+
+  /** Whether the key is gone for good. A Keystore that fails once must not cost him the link in the middle of a race. */
+  val isKeyLost: Boolean get() = prefs.getString("key", null)?.let(Vault::open).let { it == null || it == Vault.Opened.Lost }
 
   fun isLinked(exchange: Exchange): Boolean = exchange.isSame(exchange())
 
@@ -59,28 +66,34 @@ class RaceStore(private val context: Context) {
    * The links that he has undone and that the server still has: it may have been without coverage, and what
    * the server knows of the phone goes when it hears of it. Their keys are for nothing else.
    */
-  fun leaving(): List<Exchange> = prefs.getStringSet("leaving", null).orEmpty().mapNotNull { one ->
-    val (address, key) = one.split(' ', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
-    Vault.open(key)?.let { Exchange(address, it) }
+  fun leaving(): List<Exchange> = lockedLeaving.mapNotNull { one ->
+    (Vault.open(one.substringAfter(' ')) as? Vault.Opened.Text)?.let { Exchange(one.substringBefore(' '), it.text) }
   }
+
+  /** Also the ones whose key cannot be read now. */
+  val isLeaving: Boolean get() = lockedLeaving.isNotEmpty()
+
+  /** Each one is its address and its locked key. */
+  private val lockedLeaving: Set<String> get() = prefs.getStringSet("leaving", null).orEmpty()
 
   /** «Desenlazar»: the key stops being this phone's and waits to be taken out, in one write. */
-  fun leave() {
-    val address = prefs.getString("address", null)
-    val key = prefs.getString("key", null)
-    val all = prefs.getStringSet("leaving", null).orEmpty() + listOfNotNull(key?.let { "$address $it" })
-    save {
-      putStringSet("leaving", all)
-      drop(null)
-    }
+  fun unlink() = save { leave() }
+
+  private fun SharedPreferences.Editor.leave() {
+    prefs.getString("key", null)?.let { putStringSet("leaving", lockedLeaving + "${prefs.getString("address", null)} $it") }
+    drop(null)
   }
 
-  /** The server has taken it out. One whose key cannot be read any more goes too: nobody can use it. */
-  fun left(exchange: Exchange) = save {
-    putStringSet("leaving", prefs.getStringSet("leaving", null).orEmpty().filterTo(mutableSetOf()) { one ->
-      val key = Vault.open(one.substringAfter(' '))
-      key != null && !exchange.isSame(Exchange(one.substringBefore(' '), key))
-    })
+  /** The server has taken [exchange] out. One whose key is lost goes too: nobody can use it. */
+  fun left(exchange: Exchange?) {
+    val still = lockedLeaving.filterTo(mutableSetOf()) { one ->
+      when (val key = Vault.open(one.substringAfter(' '))) {
+        is Vault.Opened.Text -> !Exchange(one.substringBefore(' '), key.text).isSame(exchange)
+        Vault.Opened.Lost -> false
+        Vault.Opened.NotNow -> true
+      }
+    }
+    save { putStringSet("leaving", still) }
   }
 
   /** The start may move and the names may change after it was linked. */
@@ -102,11 +115,11 @@ class RaceStore(private val context: Context) {
   /** A new race with its own log. What the server has not been told of an earlier one still goes. */
   fun begin() {
     val name = "race-${System.currentTimeMillis()}.jsonl"
-    val untold = JSONObject().put("reports", rules?.optJSONArray("reports"))
+    val start = RaceRules.begin(rules, SystemClock.elapsedRealtime())
     save {
       putBoolean("running", true)
       putString("log", name)
-      putString("rules", untold.toString())
+      putString("rules", start.toString())
     }
     context.filesDir.listFiles { file -> file.name.startsWith("race-") && file.name != name }
       ?.sortedByDescending { it.name }?.drop(LOGS - 1)?.forEach { it.delete() }

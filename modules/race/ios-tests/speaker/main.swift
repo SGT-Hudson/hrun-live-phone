@@ -351,6 +351,107 @@ do {
   expect("B: and is then said by itself", run.voice().suffix(2) == ["say 2", "said 2"], "\(run.lines)")
 }
 
+// MARK: - One speaker after another
+
+do {
+  let old = Run(.a)
+  Fake.busy = 2
+  old.say(1)
+  wait(0.3)
+  old.speaker.close()
+  let new = Run(.c, reset: false)
+  wait(0.2)
+  expect("the new one is playing its silence", Fake.isSessionActive && Fake.engines[0].isRunning, "\(Fake.calls)")
+  Fake.calls = []
+  wait(1.5)
+  expect("what the old one still had to do does not take the session from it", Fake.isSessionActive && Fake.engines[0].isRunning, "\(Fake.calls)")
+  expect("and nothing has had to be put back", new.calls().isEmpty, "\(Fake.calls)")
+  new.speaker.close()
+}
+
+do {
+  let old = Run(.a)
+  Fake.busy = 2
+  old.say(1)
+  wait(0.3)
+  old.speaker.close()
+  let new = Run(.a, reset: false)
+  Fake.calls = []
+  wait(0.8)
+  expect("one that comes after and is quiet leaves it to the old one to give the music back", !Fake.isSessionActive && new.calls() == ["session inactive notify"], "\(Fake.calls)")
+}
+
+// MARK: - C: a silence that was stopped without a word
+
+do {
+  let run = Run(.c)
+  Fake.stopQuietly(Fake.engines[0])
+  Fake.calls = []
+  run.speaker.wake()
+  expect("C: the next look finds it and puts it back", Fake.engines[0].isRunning && Fake.calls.suffix(2) == ["player1 schedule loop", "player1 play"], "\(Fake.calls)")
+  Fake.calls = []
+  run.speaker.wake()
+  expect("C: and one that plays is let be", Fake.calls.isEmpty, "\(Fake.calls)")
+  run.speaker.close()
+}
+
+// MARK: - What makes the sound is made again
+
+func resetMediaServices() {
+  NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+}
+
+do {
+  Fake.reset()
+  Fake.nextIsDead = true
+  let run = Run(.a, reset: false)
+  resetMediaServices()
+  wait(0.1)
+  expect("A: after the system's audio starts again there is another voice", run.lines == ["voice", "audio media services reset", "voice"], "\(run.lines)")
+  run.say(1)
+  wait(0.3)
+  expect("A: and it speaks", run.voice().suffix(2) == ["say 1", "said 1"], "\(run.lines)")
+}
+
+do {
+  let run = Run(.b)
+  Fake.autoPlay = false
+  run.say(1, 2)
+  wait(0.2)
+  resetMediaServices()
+  wait(0.1)
+  expect("B: in the middle of a message, that one has failed", run.told == ["began", "failed"] && run.voice() == ["voice", "say 1", "sayfail 1 media services reset", "voice"], "\(run.lines)")
+  expect("B: another engine", Fake.engines.count == 2 && !Fake.engines[0].isRunning)
+  Fake.autoPlay = true
+  wait(1.5)
+  expect("B: and the next one is said with it", run.voice().suffix(2) == ["say 2", "said 2"], "\(run.lines)")
+  Fake.changeOutput(of: Fake.engines[1])
+  wait(0.1)
+  expect("B: whose stops are heard", run.lines.last == "audio engine stopped", "\(run.lines)")
+}
+
+do {
+  let run = Run(.c)
+  Fake.calls = []
+  resetMediaServices()
+  wait(0.1)
+  expect("C: the silence goes on in the new engine", Fake.engines.count == 2 && Fake.engines[1].isRunning && run.lines.last == "audio silence playing", "\(run.lines)")
+  expect("C: on a session with its settings again", run.calls().contains("category playback default mix"), "\(Fake.calls)")
+  run.speaker.close()
+  resetMediaServices()
+  wait(0.1)
+  expect("C: a closed one does nothing", Fake.engines.count == 2 && run.lines.last == "audio silence playing", "\(run.lines)")
+}
+
+do {
+  Fake.reset()
+  Fake.nextIsDead = true
+  let run = Run(.b, reset: false)
+  run.say(1, 2)
+  wait(12.5)
+  expect("B: a synthesiser that renders nothing is changed for another", run.voice() == ["voice", "sayfail 1 nothing rendered in time", "voice", "say 2", "said 2"], "\(run.lines)")
+}
+
 // MARK: - The longest: a message that never ends is given up
 
 do {
@@ -363,18 +464,18 @@ do {
   expect("B: not given up before its time", run.voice() == ["voice", "say 1"], "\(run.lines)")
   Fake.render = Fake.standardRender
   wait(4)
-  expect("B: a message without an end is given up, and the next one said", run.voice() == ["voice", "say 1", "sayfail 1 no end", "say 2", "said 2"], "\(run.lines)")
+  expect("B: a message without an end is given up, and the next one said", run.voice() == ["voice", "say 1", "sayfail 1 no end", "voice", "say 2", "said 2"], "\(run.lines)")
 }
 
 do {
-  let run = Run(.a)
-  Fake.voiceHangs = true
+  Fake.reset()
+  Fake.nextIsDead = true
+  let run = Run(.a, reset: false)
   run.say(1, 2)
   wait(28)
   expect("A: a voice that says nothing is waited for", run.told.isEmpty, "\(run.lines)")
-  Fake.voiceHangs = false
   wait(4)
-  expect("A: and then given up, and the next one said", run.voice() == ["voice", "sayfail 1 no answer from the voice", "say 2", "said 2"], "\(run.lines)")
+  expect("A: and then changed for another, which says the next one", run.voice() == ["voice", "sayfail 1 no answer from the voice", "voice", "say 2", "said 2"], "\(run.lines)")
 }
 
 print("\(checked) checks, \(failed) failed")

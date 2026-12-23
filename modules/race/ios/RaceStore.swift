@@ -44,8 +44,12 @@ final class RaceStore {
     }
   }
 
-  func link(address: String, key: String, session: String, code: String) {
-    Vault.write(key, .key)
+  /// The link it had, if any, waits to be taken out as with «Desenlazar». Throws, and changes nothing, when
+  /// the key cannot be kept.
+  func link(address: String, key: String, session: String, code: String) throws {
+    let before = exchange()
+    try Vault.write(key, .key)
+    if let before { wait(for: before) }
     rules = nil
     defaults.set(address, forKey: "race.address")
     defaults.set(session, forKey: "race.session")
@@ -54,36 +58,45 @@ final class RaceStore {
     defaults.set(false, forKey: "race.running")
   }
 
-  /// Who to call, or nil when the phone is not linked or its key is not here: a backup put on another phone.
+  /// Who to call, or nil when the phone is not linked or its key cannot be read, now or ever: see `isKeyLost`.
   func exchange() -> Exchange? {
-    guard session != nil, let address = defaults.string(forKey: "race.address"), let key = Vault.read(.key) else { return nil }
+    guard session != nil, let address = defaults.string(forKey: "race.address"), case let .text(key) = Vault.read(.key) else { return nil }
     return Exchange(address: address, key: key)
   }
+
+  /// Whether the key is gone for good. A Keychain that fails once must not cost him the link in the middle of a race.
+  var isKeyLost: Bool { Vault.read(.key) == .lost }
 
   func isLinked(_ exchange: Exchange) -> Bool { self.exchange() == exchange }
 
   /// The links that he has undone and that the server still has: it may have been without coverage, and what
   /// the server knows of the phone goes when it hears of it. Their keys are for nothing else.
-  private(set) var leaving: [Exchange] {
-    get {
-      let all = Vault.read(.leaving).flatMap { try? JSONDecoder().decode([Exchange].self, from: Data($0.utf8)) }
-      return all ?? []
-    }
-    set {
-      let data = newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue)
-      Vault.write(data.flatMap { String(data: $0, encoding: .utf8) }, .leaving)
+  /// Nil when they cannot be read now.
+  var leaving: [Exchange]? {
+    switch Vault.read(.leaving) {
+    case let .text(all): return (try? JSONDecoder().decode([Exchange].self, from: Data(all.utf8))) ?? []
+    case .lost: return []
+    case .notNow: return nil
     }
   }
 
   /// «Desenlazar»: the key stops being this phone's and waits to be taken out.
   func leave() {
-    if let exchange = exchange() { leaving.append(exchange) }
+    if let exchange = exchange() { wait(for: exchange) }
     drop(nil)
   }
 
+  private func wait(for exchange: Exchange) { keep((leaving ?? []) + [exchange]) }
+
   /// The server has taken it out.
   func left(_ exchange: Exchange) {
-    leaving.removeAll { $0 == exchange }
+    if let all = leaving { keep(all.filter { $0 != exchange }) }
+  }
+
+  /// If they cannot be kept, the server goes on with a phone that no longer calls: nothing the runner would notice.
+  private func keep(_ all: [Exchange]) {
+    guard !all.isEmpty, let data = try? JSONEncoder().encode(all) else { return Vault.erase(.leaving) }
+    try? Vault.write(String(decoding: data, as: UTF8.self), .leaving)
   }
 
   /// The start may move and the names may change after it was linked.
@@ -95,7 +108,7 @@ final class RaceStore {
   func forget(_ why: End) { drop(why) }
 
   private func drop(_ why: End?) {
-    Vault.write(nil, .key)
+    Vault.erase(.key)
     rules = nil
     defaults.removeObject(forKey: "race.session")
     defaults.set(false, forKey: "race.running")
@@ -105,7 +118,7 @@ final class RaceStore {
   /// A new race with its own log. What the server has not been told of an earlier one still goes.
   func begin() {
     let name = "race-\(Int(Date().timeIntervalSince1970 * 1000)).jsonl"
-    rules = ["reports": rules?["reports"] ?? []]
+    rules = RaceRules.begin(rules, at: BootClock.elapsed())
     defaults.set(name, forKey: "race.log")
     defaults.set(true, forKey: "race.running")
     let old = ((try? FileManager.default.contentsOfDirectory(atPath: Self.folder.path)) ?? [])
@@ -149,6 +162,8 @@ final class RaceStatus {
     var answers: Bool?
     /// «Probar la voz»: `speaking`, `said` or `failed`; nil before the first try.
     var trial: String?
+    /// In a race: nothing that is given to the voice is heard.
+    var voiceFails = false
     /// As it was when the voice last sounded. At any other moment iOS gives an old one.
     var volume: Int?
     var battery: Int?

@@ -2,6 +2,7 @@ import AVFoundation
 import CoreLocation
 import Network
 import UIKit
+import UserNotifications
 
 /// The part that works during the race: the twin of `RaceService.kt`. Only used from the main thread.
 ///
@@ -27,6 +28,10 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   private var rules = RaceRules(at: 0)
   private var savedRules = Data()
   private var speaker: Speaker?
+  /// What says that the race has ended by itself, once it has.
+  private var goodbye: OneSentence?
+  private var voice = VoiceHealth()
+  /// Nil until the phone's safe has given the key.
   private var exchange: Exchange?
   private var waitingForPermission = false
   private var running = false
@@ -137,14 +142,10 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   // MARK: - The race
 
   private func work(resumed: Bool) {
+    letGo()
     log = store.logFile.flatMap(RaceLog.init)
-    guard let exchange = store.exchange() else {
-      log?.write("stop", ["why": "no key"])
-      log = nil
-      store.forget(.unlinked)
-      return RaceStatus.shared.change { $0.racing = false }
-    }
-    self.exchange = exchange
+    exchange = nil
+    voice = VoiceHealth()
     running = true
     let now = BootClock.elapsed()
     loopEndedAt = now
@@ -165,6 +166,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
       $0.answers = nil
       $0.answeredAt = nil
       $0.silentFrom = now
+      $0.voiceFails = false
     }
     save()
     speaker = makeSpeaker()
@@ -206,7 +208,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   // MARK: - The loop
 
   private func turn() {
-    guard running, let exchange else { return }
+    guard running else { return }
     turnedAt = BootClock.elapsed()
     let idle = turnedAt - loopEndedAt
     if idle > rules.every * 1000 + Self.gapMs { log?.write("asleep", ["ms": idle, "cpu": BootClock.asleep() - asleepBefore]) }
@@ -215,24 +217,34 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
       writeBattery()
     }
 
-    let reports = rules.batch()
-    told = reports.count
     number += 1
     let mine = number
+    exchange = exchange ?? store.exchange()
+    guard let exchange else {
+      if store.isKeyLost { return over(.unlinked, "no key") }
+      told = 0
+      return onOutcome(.failed("no key yet"))
+    }
+    let reports = rules.batch()
+    told = reports.count
     let status = Phone.status(running: true, music: speaker?.music ?? false)
     call = exchange.ask(Exchange.body(since: rules.since, reports: reports, status: status)) { [weak self] outcome in
-      self?.onOutcome(outcome, of: mine)
+      self?.onAnswered(outcome, mine)
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.longestS) { [weak self] in
-      guard let self, self.running, self.number == mine, let call = self.call else { return }
-      call.cancel()
-      self.onOutcome(.failed("too long"), of: mine)
+      guard let self, self.number == mine else { return }
+      self.call?.cancel()
+      self.onAnswered(.failed("too long"), mine)
     }
   }
 
-  private func onOutcome(_ outcome: Outcome, of one: Int) {
+  private func onAnswered(_ outcome: Outcome, _ one: Int) {
     guard running, one == number, call != nil else { return }
     call = nil
+    onOutcome(outcome)
+  }
+
+  private func onOutcome(_ outcome: Outcome) {
     let at = BootClock.elapsed()
     switch outcome {
     case let .answered(answer): onAnswer(answer, at)
@@ -262,7 +274,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     rules.answered(sent: turnedAt, at: at, answer)
     rules.settled(told)
     let server = rules.serverTime(at: at)
-    if since == nil { log?.write("base", ["last": answer.last, "every": rules.every, "s": server]) }
+    if RaceStatus.shared.read().answeredAt == nil { log?.write("base", ["last": since ?? answer.last, "every": rules.every, "s": server]) }
     log?.write("req", ["ok": true, "ms": at - turnedAt, "last": answer.last, "s": server])
     if at - answeredAt > rules.every * 1000 + Self.gapMs { log?.write("gap", ["ms": at - answeredAt]) }
     if let since {
@@ -314,21 +326,61 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   }
 
   private func onVoice(_ event: String, _ speech: Speech?, _ fields: [String: Any?]) {
+    voice.told(event, ok: fields["ok"] as? Bool, why: fields["why"] as? String)
+    RaceStatus.shared.change { $0.voiceFails = voice.isBroken }
     let own: [String: Any?] = ["id": speech?.message?.id, "what": speech?.what.rawValue, "s": serverTime()]
     log?.write(event, fields.merging(own) { _, new in new })
   }
 
   // MARK: - The end
 
-  /// The server says that this phone has nothing more to do here.
-  private func over(_ why: RaceStore.End) {
-    log?.write("stop", ["why": why.rawValue])
+  private static let noMore = "No te leo más mensajes."
+
+  /// The race ends and nobody has asked for it: the server says that this phone has nothing more to do
+  /// here, or its key is lost. He is running and will hear nothing more, so it is told aloud too, if he has
+  /// headphones.
+  private func over(_ why: RaceStore.End, _ logged: String? = nil) {
+    log?.write("stop", ["why": logged ?? why.rawValue])
     store.forget(why)
-    shut()
+    let what = why == .unlinked ? "Este móvil ya no está enlazado." : "Esta carrera ya está cerrada."
+    tell(what)
+    let aloud = !isSpeaker
+    stopLoop()
+    guard aloud else { return letGo() }
+    // The link is already gone: the screen shows it, and another race does not wait for this one's end.
+    // Meanwhile the location goes on, or iOS would stop the app before it has spoken.
+    let goodbye = OneSentence("\(what) \(Self.noMore)") { [weak self] _ in
+      // Later: the voice is still telling it.
+      DispatchQueue.main.async { self?.letGo() }
+    }
+    self.goodbye = goodbye
+    goodbye.speaker = Speaker(variant: store.variant, script: goodbye) { [weak self] event, _, fields in
+      self?.log?.write(event, fields.merging(["what": "goodbye"]) { _, new in new })
+    }
+    goodbye.speaker?.wake()
+    DispatchQueue.main.asyncAfter(deadline: .now() + OneSentence.longestS) { [weak goodbye] in goodbye?.failed() }
   }
 
-  /// From here on nothing more is said, whatever the call under way brings.
+  /// Only if the notifications are allowed. They are never asked for: it would be one question more, for this alone.
+  private func tell(_ what: String) {
+    let center = UNUserNotificationCenter.current()
+    center.getNotificationSettings { settings in
+      guard settings.authorizationStatus == .authorized else { return }
+      let notice = UNMutableNotificationContent()
+      notice.title = what
+      notice.body = Self.noMore
+      notice.sound = .default
+      center.add(UNNotificationRequest(identifier: "stopped", content: notice, trigger: nil))
+    }
+  }
+
   private func shut() {
+    stopLoop()
+    letGo()
+  }
+
+  /// From here on nothing more of the race is said, whatever the call under way brings.
+  private func stopLoop() {
     running = false
     nextTurn?.cancel()
     call?.cancel()
@@ -336,17 +388,25 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     speaker?.close()
     speaker = nil
     exchange = nil
-    manager.stopUpdatingLocation()
-    if #available(iOS 17.0, *) { (background as? CLBackgroundActivitySession)?.invalidate() }
-    background = nil
-    log?.sync()
-    log = nil
     RaceStatus.shared.change {
       $0.racing = false
       $0.silentFrom = nil
       $0.last = nil
       $0.mutedUntil = 0
+      $0.voiceFails = false
     }
+  }
+
+  /// What the goodbye still needs once the race is over.
+  private func letGo() {
+    goodbye?.speaker?.close()
+    goodbye = nil
+    guard !running else { return }
+    manager.stopUpdatingLocation()
+    if #available(iOS 17.0, *) { (background as? CLBackgroundActivitySession)?.invalidate() }
+    background = nil
+    log?.sync()
+    log = nil
   }
 
   // MARK: - What the phone does

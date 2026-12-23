@@ -18,14 +18,14 @@ interface Props {
 
 export function RaceScreen({ status, session, onStop, onDetails }: Props) {
   const [stopping, setStopping] = useState(false);
-  const { offline, title, detail } = raceState(status);
+  const { wrong, title, detail } = raceState(status);
   const { last, mutedMs, battery } = status;
   return (
     <Page>
       {session && <Say as="sub">{session.label}</Say>}
       <View>
         <View style={styles.state}>
-          <View style={[styles.dot, offline && styles.cut]} />
+          <View style={[styles.dot, wrong && styles.wrong]} />
           <Say as="h" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.grow}>{title}</Say>
         </View>
         <Say as="sub">{detail}</Say>
@@ -54,6 +54,6 @@ export function RaceScreen({ status, session, onStop, onDetails }: Props) {
 const styles = StyleSheet.create({
   state: { flexDirection: "row", alignItems: "center", gap: 8 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: ORANGE },
-  cut: { backgroundColor: RED },
+  wrong: { backgroundColor: RED },
   grow: { flex: 1 },
 });

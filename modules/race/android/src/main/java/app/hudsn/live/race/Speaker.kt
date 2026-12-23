@@ -23,6 +23,36 @@ interface Script {
   fun failed()
 }
 
+/** One sentence and no more: «Probar la voz», and the goodbye of a race that ends by itself. [then] gets `said` or `failed`, once. */
+class OneSentence(private val text: String, private val then: (String) -> Unit) : Script {
+  private var given = false
+  private var over = false
+
+  override fun ready() = !given
+
+  override fun next(): Speech {
+    given = true
+    return Speech(Speech.What.MESSAGE, text, null)
+  }
+
+  override fun began() = Unit
+
+  override fun ended() = over("said")
+
+  override fun failed() = over("failed")
+
+  private fun over(how: String) {
+    if (over) return
+    over = true
+    then(how)
+  }
+
+  companion object {
+    /** For a voice that never answers. In the middle of a call it would wait for its end. */
+    const val LONGEST_MS = 20_000L
+  }
+}
+
 /**
  * Says what its [script] gives it, one thing at a time, with the phone's Spanish voice, and lowers the
  * music while it speaks. Which thing, and whether it is still worth saying, is the script's business.

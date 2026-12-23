@@ -27,6 +27,10 @@ export interface RaceStatus {
   last: { text: string; at: number } | null;
   /** How much of «Silenciar» is left. */
   mutedMs: number;
+  /** Where the voice comes out. Through the phone's own speaker it says nothing. */
+  output: "bluetooth" | "wire" | "speaker" | "other";
+  /** In a race: what is given to the voice is not heard. */
+  voiceFails: boolean;
   battery: number | null;
   hasLog: boolean;
   variant: Variant;
@@ -36,7 +40,7 @@ export interface RaceStatus {
 
 /** What the checklist looks at. Null where the phone has no such thing. */
 export interface RaceChecks {
-  output: "bluetooth" | "wire" | "speaker" | "other";
+  output: RaceStatus["output"];
   outputName: string | null;
   music: boolean;
   /** On the iPhone, as it was the last time that the voice sounded: iOS does not say it at any other moment. */
@@ -54,6 +58,7 @@ export interface RaceChecks {
 
 /** What the native half (Kotlin on Android, Swift on iPhone) offers to the screens. It keeps the key: nothing here gives it back. */
 interface RaceModule {
+  /** The link it had, if any, is undone first, as with `unlink`. */
   link(address: string, key: string, session: string, code: string): Promise<void>;
   /** Erases the key at once and tells the server as soon as it can, while the app is open. */
   unlink(): Promise<void>;

@@ -16,7 +16,11 @@ final class Linked {
   func ask() {
     let store = RaceStore()
     guard !asking, !isRacing, store.session != nil else { return }
-    guard let exchange = store.exchange() else { return store.forget(.unlinked) }
+    guard let exchange = store.exchange() else {
+      // If it is only for now, the screen asks again in a while.
+      if store.isKeyLost { store.forget(.unlinked) }
+      return
+    }
     let rules = RaceRules(at: BootClock.elapsed(), saved: store.rules)
     let told = rules.batch()
     asking = true
@@ -36,6 +40,8 @@ final class Linked {
       answers = true
       settled = true
       answer.session.map(store.describe)
+      // A race that begins without coverage asks from here.
+      rules.waited(answer.last)
     case .status(401): return store.forget(.unlinked)
     case .status(410): return store.forget(.over)
     case .status(400): settled = true
@@ -45,7 +51,7 @@ final class Linked {
       $0.answers = answers
       if answers { $0.answeredAt = BootClock.elapsed() }
     }
-    if settled, told > 0 {
+    if settled {
       rules.settled(told)
       store.rules = rules.saved()
     }
@@ -61,7 +67,10 @@ final class Linked {
   /// out. Also when the app opens: he may have closed it without coverage. Nothing else waits for it.
   func leave() {
     again?.cancel()
-    guard !leaving, let exchange = RaceStore().leaving.first else { return }
+    guard !leaving else { return }
+    // Not to be read now.
+    guard let all = RaceStore().leaving else { return later() }
+    guard let exchange = all.first else { return }
     leaving = true
     exchange.leave { outcome in
       self.leaving = false
@@ -69,12 +78,17 @@ final class Linked {
         RaceStore().left(exchange)
         self.leave()
       } else {
-        let work = DispatchWorkItem { self.leave() }
-        self.again = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.againS, execute: work)
+        self.later()
       }
     }
   }
 
-  private var isRacing: Bool { RaceStatus.shared.read().racing }
+  private func later() {
+    let work = DispatchWorkItem { self.leave() }
+    again = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.againS, execute: work)
+  }
+
+  /// Also a race that iOS closed and that has not come back yet: its queue is not to be touched.
+  private var isRacing: Bool { RaceStatus.shared.read().racing || RaceStore().running }
 }

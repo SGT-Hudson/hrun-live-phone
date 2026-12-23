@@ -56,14 +56,28 @@ test("a link pairs by itself only on a phone that is not linked", () => {
 });
 
 test("what the race screen says", () => {
-  assert.deepEqual(raceState({ silentMs: 3000, answeredAgoMs: 3000 }), { offline: false, title: "Escuchando", detail: "Respuesta hace 3 s" });
-  assert.deepEqual(raceState({ silentMs: 135_000, answeredAgoMs: 135_000 }), {
-    offline: true,
+  const heard = { silentMs: 3000, answeredAgoMs: 3000, output: "bluetooth", voiceFails: false } as const;
+  assert.deepEqual(raceState(heard), { wrong: false, title: "Escuchando", detail: "Respuesta hace 3 s" });
+  assert.deepEqual(raceState({ ...heard, silentMs: 135_000, answeredAgoMs: 135_000 }), {
+    wrong: true,
     title: "Sin conexión",
     detail: "Desde hace 2 min. Te leo lo que llegue a tiempo.",
   });
-  assert.equal(raceState({ silentMs: 1000, answeredAgoMs: null }).detail, "Esperando la primera respuesta");
-  assert.equal(raceState({ silentMs: 31_000, answeredAgoMs: null }).offline, true);
+  assert.equal(raceState({ ...heard, silentMs: 1000, answeredAgoMs: null }).detail, "Esperando la primera respuesta");
+  assert.equal(raceState({ ...heard, silentMs: 31_000, answeredAgoMs: null }).wrong, true);
+});
+
+test("the race screen does not say that all is well while nothing is read", () => {
+  const deaf = { silentMs: 3000, answeredAgoMs: 3000, output: "speaker", voiceFails: false } as const;
+  assert.deepEqual(raceState(deaf), { wrong: true, title: "Sin auriculares: no te leo nada", detail: "Respuesta hace 3 s" });
+  assert.deepEqual(raceState({ ...deaf, output: "wire", voiceFails: true }), { wrong: true, title: "La voz falla: no te leo nada", detail: "Respuesta hace 3 s" });
+  // What he can put right goes first, and nothing is promised for when the network is back.
+  assert.deepEqual(raceState({ ...deaf, voiceFails: true, silentMs: 135_000 }), {
+    wrong: true,
+    title: "Sin auriculares: no te leo nada",
+    detail: "Sin conexión desde hace 2 min",
+  });
+  assert.equal(raceState({ ...deaf, output: "other" }).wrong, false);
 });
 
 test("times", () => {

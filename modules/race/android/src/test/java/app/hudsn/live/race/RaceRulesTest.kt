@@ -25,6 +25,8 @@ class RaceRulesTest {
       val at = step.getLong("at")
       val where = "$name, at $at"
       if (step.has("relaunch")) rules = RaceRules(at, JSONObject(rules.saved().toString()))
+      if (step.has("waited")) rules.waited(step.getLong("waited"))
+      if (step.has("begin")) rules = RaceRules(at, RaceRules.begin(rules.saved(), at))
       step.optJSONObject("answer")?.let { rules.answered(at, at, Answer.of(it)) }
       if (step.has("mute")) rules.mute(at, step.getLong("mute") * 60_000)
       if (step.has("unmute")) rules.unmute()
@@ -55,6 +57,15 @@ class RaceRulesTest {
       rules.setClock(answer.getLong("sent"), answer.getLong("received"), answer.getLong("now"))
     }
     assertEquals(name, case.getLong("server"), rules.serverTime(case.getLong("at")))
+  }
+
+  @Test
+  fun `whether the voice is heard at all`() = each("voice") { name, case ->
+    val voice = VoiceHealth()
+    for (event in case.getJSONArray("told").objects()) {
+      voice.told(event.getString("e"), event.opt("ok") as? Boolean, event.opt("why") as? String)
+    }
+    assertEquals(name, case.getBoolean("broken"), voice.isBroken)
   }
 
   @Test

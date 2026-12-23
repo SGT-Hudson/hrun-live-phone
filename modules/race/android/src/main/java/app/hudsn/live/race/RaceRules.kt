@@ -72,7 +72,7 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
 
   private class Current(val speech: Speech, val waiting: Waiting?, var begun: Boolean = false, var lag: Long? = null)
 
-  /** The last id that was dealt with; null right after «Empezar». */
+  /** The last id that was dealt with, also while waiting for a race; null when no answer has said it yet. */
   var since: Long? = null
     private set
   var last: Last? = null
@@ -82,6 +82,8 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
   var every = EVERY_S
     private set
 
+  /** When «Empezar» was, until the first answer of the race. */
+  private var beganAt: Long? = null
   private val waiting = mutableListOf<Waiting>()
   private val reports = mutableListOf<Report>()
   private var current: Current? = null
@@ -104,6 +106,11 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
 
   // --- what happens ---
 
+  /** An answer to a linked phone that waits: what comes after [last] is for the race that begins next. */
+  fun waited(last: Long) {
+    since = maxOf(since ?: 0, last)
+  }
+
   /**
    * A 200 of the server. [sent] and [at] are times since boot, so a wrong or moving clock on the phone
    * changes nothing.
@@ -119,9 +126,14 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     answer.late?.let { late = it }
     answer.net?.let { net = it }
 
+    // Nothing from before «Empezar» is said. Only now is it known when that was for the server.
+    val began = beganAt?.let(::serverTime)
+    beganAt = null
     val from = since
     if (from != null) {
-      for (message in answer.messages.filter { it.id > from }.distinctBy { it.id }.sortedBy { it.id }) arrived(message, at, answer.now)
+      for (message in answer.messages.filter { it.id > from }.distinctBy { it.id }.sortedBy { it.id }) {
+        if (began != null && message.made < began) report(message, DROPPED) else arrived(message, at, answer.now)
+      }
     }
     // Also past what is not for the voice, and past what could not be read.
     since = maxOf(from ?: 0, answer.last, answer.messages.maxOfOrNull { it.id }.takeIf { from != null } ?: 0)
@@ -285,6 +297,7 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
 
   fun saved(): JSONObject = JSONObject()
     .put("since", since)
+    .put("beganAt", beganAt)
     .put("every", every)
     .put("waiting", JSONArray(waiting.map { it.message.json().put("until", it.until).put("tries", it.tries) }))
     .put("current", current?.waiting?.message?.id)
@@ -299,6 +312,8 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
 
   private fun restore(saved: JSONObject, at: Long) {
     since = saved.long("since")
+    // As with the silence: after a restart of the phone it would be in the future.
+    beganAt = saved.long("beganAt")?.let { minOf(it, at) }
     every = saved.long("every") ?: EVERY_S
     for (one in saved.objects("waiting")) {
       val message = messageOf(one) ?: continue
@@ -323,30 +338,62 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     saved.optJSONArray("net")?.let { net = listOf(it.getString(0), it.getString(1)) }
   }
 
-  private companion object {
-    const val COPILOT = 0
-    const val AUTO = 2
+  companion object {
+    /**
+     * «Empezar»: what a new race starts from, given what was [saved] until then. It asks for what came after
+     * the last answer even if the race begins without coverage. What the server has not been told of an
+     * earlier race still goes, and nothing else of it stays.
+     */
+    fun begin(saved: JSONObject?, at: Long): JSONObject = JSONObject()
+      .put("since", saved?.long("since"))
+      .put("beganAt", at)
+      .put("reports", saved?.optJSONArray("reports"))
 
-    const val SAID = 1
-    const val DROPPED = 2
-    const val FAILED = 3
-    const val MUTED = 4
+    private const val COPILOT = 0
+    private const val AUTO = 2
 
-    const val EVERY_S = 5L
-    const val FASTEST_S = 2L
-    const val SLOWEST_S = 60L
-    const val LATE_MS = 60_000L
-    const val OUTAGE_MS = 180_000L
-    const val OUTAGE_EVERY_MS = 600_000L
-    const val SLOW_ANSWER_MS = 2_000L
-    const val MOST_TRIES = 3
+    private const val SAID = 1
+    private const val DROPPED = 2
+    private const val FAILED = 3
+    private const val MUTED = 4
+
+    private const val EVERY_S = 5L
+    private const val FASTEST_S = 2L
+    private const val SLOWEST_S = 60L
+    private const val LATE_MS = 60_000L
+    private const val OUTAGE_MS = 180_000L
+    private const val OUTAGE_EVERY_MS = 600_000L
+    private const val SLOW_ANSWER_MS = 2_000L
+    private const val MOST_TRIES = 3
 
     /** The server takes 200 at a time and forgets the rest. */
-    const val BATCH = 100
+    private const val BATCH = 100
 
     /** Until the first answer brings the server's. */
-    val LATE = listOf("Hace 1 minuto, ", "Hace {n} minutos, ")
-    val NET = listOf("Sin conexión.", "Vuelve la conexión.")
+    private val LATE = listOf("Hace 1 minuto, ", "Hace {n} minutos, ")
+    private val NET = listOf("Sin conexión.", "Vuelve la conexión.")
+  }
+}
+
+/** Whether what is given to the voice is heard, from what the voice itself tells: for the screen and the notification. */
+class VoiceHealth {
+  private var isThere = true
+  private var failures = 0
+
+  /** One message that fails may be the phone's doing. Two in a row are the voice's. */
+  val isBroken: Boolean get() = !isThere || failures >= 2
+
+  /** One event of the voice, as it goes into the log. Only a message said to the end proves that it works. */
+  fun told(event: String, ok: Boolean?, why: String?) {
+    when (event) {
+      "voice" -> isThere = ok == true
+      "said" -> {
+        isThere = true
+        failures = 0
+      }
+      // A call: the voice is not to blame.
+      "sayfail" -> if (why != "interrupted") failures++
+    }
   }
 }
 

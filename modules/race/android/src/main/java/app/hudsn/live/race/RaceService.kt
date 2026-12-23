@@ -11,6 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -37,15 +40,21 @@ class RaceService : Service(), Script {
   private lateinit var log: RaceLog
   private lateinit var rules: RaceRules
   private lateinit var speaker: Speaker
-  private lateinit var exchange: Exchange
+
+  /** Null until the phone's safe has given the key. */
+  private var exchange: Exchange? = null
   private val main = Handler(Looper.getMainLooper())
   private var wakeLock: PowerManager.WakeLock? = null
   private var working = false
 
+  /** What says that the race has ended by itself, once it has. */
+  private var goodbye: Speaker? = null
+  private var voice = VoiceHealth()
+
   /** The call under way. A late answer to an earlier one is not its. */
   private var call: Exchange.Call? = null
   private var savedRules = ""
-  private var shownState = ""
+  private var shownState = State.LISTENING
 
   private var turnedAt = 0L
   private var loopEndedAt = 0L
@@ -53,18 +62,20 @@ class RaceService : Service(), Script {
   private var answeredAt = 0L
   private var batteryAt = 0L
   private var network = ""
+  private var output = ""
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   /** A null intent means that Android killed the app and has brought the service back by itself. */
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (working) return START_STICKY
+    letGo()
     RaceStatus.starting = false
     store = RaceStore(this)
     phone = Phone(this)
     // First of all: Android closes an app that is asked for a foreground service and does not show it.
     val refusal = try {
-      startForeground(NOTIFICATION_ID, notification(LISTENING), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+      startForeground(NOTIFICATION_ID, notification(State.LISTENING), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
       null
     } catch (error: RuntimeException) {
       error.javaClass.simpleName
@@ -76,19 +87,11 @@ class RaceService : Service(), Script {
       // Android does not always let a service that it brings back be a foreground one. The race goes on
       // when the app is opened, so the person is asked to.
       log.write("cut", "why" to "not allowed in the foreground", "error" to refusal)
-      log.close()
       tell("Se ha parado", "Toca para que te siga leyendo los mensajes.")
       return leave()
     }
-    val exchange = store.exchange()
-    if (exchange == null) {
-      log.write("stop", "why" to "no key")
-      log.close()
-      return over(UNLINKED)
-    }
-    this.exchange = exchange
     work(resumed = intent == null || intent.getBooleanExtra(RESUMED, false))
-    return START_STICKY
+    return if (working) START_STICKY else START_NOT_STICKY
   }
 
   private fun work(resumed: Boolean) {
@@ -102,7 +105,11 @@ class RaceService : Service(), Script {
     answeredAt = now
     batteryAt = 0
     savedRules = ""
-    shownState = LISTENING
+    shownState = State.LISTENING
+    exchange = null
+    voice = VoiceHealth()
+    voiceFails = false
+    output = phone.output().kind
 
     if (resumed) log.write("restart", *lastExit(this), "variant" to VARIANT) else log.write("start", "variant" to VARIANT)
     log.write("phone", *phone())
@@ -114,6 +121,7 @@ class RaceService : Service(), Script {
     listenToThePhone()
     // The screen reads from another thread: only now is there everything to read.
     RaceStatus.service = this
+    show()
     turn()
   }
 
@@ -135,6 +143,12 @@ class RaceService : Service(), Script {
       log.sync()
     }
 
+    val exchange = exchange ?: store.exchange().also { exchange = it }
+    if (exchange == null) {
+      if (store.isKeyLost) return over(UNLINKED, "no key")
+      told = 0
+      return onOutcome(Outcome.Failed("no key yet"))
+    }
     told = rules.batch().size
     val body = Exchange.body(rules.since, rules.batch(), phone.status(running = true, speaker.music))
     var mine: Exchange.Call? = null
@@ -157,8 +171,8 @@ class RaceService : Service(), Script {
       is Outcome.Status -> {
         log.write("req", "ok" to false, "ms" to took, "why" to "HTTP ${outcome.code}")
         when (outcome.code) {
-          401 -> { over(UNLINKED); return }
-          410 -> { over(OVER); return }
+          401 -> return over(UNLINKED)
+          410 -> return over(OVER)
           // The server will never take these.
           400 -> rules.settled(told)
         }
@@ -182,7 +196,7 @@ class RaceService : Service(), Script {
     rules.answered(turnedAt, at, answer)
     rules.settled(told)
     val server = rules.serverTime(at)
-    if (since == null) log.write("base", "last" to answer.last, "every" to rules.every, "s" to server)
+    if (RaceStatus.answeredAt == null) log.write("base", "last" to (since ?: answer.last), "every" to rules.every, "s" to server)
     log.write("req", "ok" to true, "ms" to at - turnedAt, "last" to answer.last, "s" to server)
     if (at - answeredAt > rules.every * 1000 + GAP_MS) log.write("gap", "ms" to at - answeredAt)
     if (since != null) {
@@ -222,6 +236,10 @@ class RaceService : Service(), Script {
   private fun <T> saving(what: () -> T): T = what().also { save() }
 
   private fun onVoice(event: String, speech: Speech?, fields: Array<out Pair<String, Any?>>) {
+    val all = fields.toMap()
+    voice.told(event, all["ok"] as? Boolean, all["why"] as? String)
+    voiceFails = voice.isBroken
+    show()
     log.write(
       event,
       "id" to speech?.message?.id,
@@ -235,6 +253,9 @@ class RaceService : Service(), Script {
   // --- what the screen asks ---
 
   val last: Last? get() = rules.last
+
+  @Volatile var voiceFails = false
+    private set
 
   val mutedMs: Long get() = rules.mutedFor(SystemClock.elapsedRealtime())
 
@@ -301,6 +322,21 @@ class RaceService : Service(), Script {
     }
   }
 
+  /** Called at once with what there is, and then with each change. */
+  private val audioEvents = object : AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = onOutput()
+
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = onOutput()
+
+    private fun onOutput() {
+      val now = phone.output().kind
+      if (!working || now == output) return
+      output = now
+      log.write("audio", "why" to "output", "out" to now)
+      show()
+    }
+  }
+
   private fun listenToThePhone() {
     val events = IntentFilter().apply {
       addAction(Intent.ACTION_SCREEN_ON)
@@ -312,6 +348,7 @@ class RaceService : Service(), Script {
     }
     ContextCompat.registerReceiver(this, phoneEvents, events, ContextCompat.RECEIVER_NOT_EXPORTED)
     getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents, main)
+    getSystemService(AudioManager::class.java).registerAudioDeviceCallback(audioEvents, main)
   }
 
   private fun dozeOf(power: PowerManager): String = when {
@@ -362,16 +399,31 @@ class RaceService : Service(), Script {
     leave()
   }
 
-  /** The server says that this phone has nothing more to do here. */
-  private fun over(why: String): Int {
-    if (working) log.write("stop", "why" to why)
+  /**
+   * The race ends and nobody has asked for it: the server says that this phone has nothing more to do here, or
+   * its key is lost. He is running and will hear nothing more, so it is told aloud too, if he has headphones.
+   */
+  private fun over(why: String, logged: String = why) {
+    log.write("stop", "why" to logged)
     store.forget(why)
-    if (why == UNLINKED) tell("HRun Live", "Este móvil ya no está enlazado")
-    return leave()
+    val what = if (why == UNLINKED) "Este móvil ya no está enlazado." else "Esta carrera ya está cerrada."
+    tell(what, NO_MORE)
+    shut()
+    if (isSpeaker()) {
+      leave()
+      return
+    }
+    // The link is already gone: the screen shows it, and another race does not wait for this one's end.
+    val sentence = OneSentence("$what $NO_MORE") { main.post(goodbyeOver) }
+    goodbye = Speaker(this, sentence) { event, _, fields -> log.write(event, "what" to "goodbye", *fields) }
+    main.postDelayed(goodbyeOver, OneSentence.LONGEST_MS)
   }
+
+  private val goodbyeOver = Runnable { leave() }
 
   private fun leave(): Int {
     shut()
+    letGo()
     stopForeground(STOP_FOREGROUND_REMOVE)
     stopSelf()
     return START_NOT_STICKY
@@ -380,6 +432,7 @@ class RaceService : Service(), Script {
   override fun onDestroy() {
     if (working && store.running) log.write("destroyed")
     shut()
+    letGo()
   }
 
   /** From here on nothing more is said, whatever the call under way brings. */
@@ -389,46 +442,71 @@ class RaceService : Service(), Script {
     RaceStatus.service = null
     unregisterReceiver(phoneEvents)
     getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkEvents)
+    getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(audioEvents)
     main.removeCallbacks(nextTurn)
     main.removeCallbacks(giveUp)
     call?.cancel()
     call = null
     speaker.close()
+  }
+
+  /** What the goodbye still needs once the race is over. */
+  private fun letGo() {
+    main.removeCallbacks(goodbyeOver)
+    goodbye?.close()
+    goodbye = null
     wakeLock?.takeIf { it.isHeld }?.release()
     wakeLock = null
-    log.close()
+    if (::log.isInitialized) log.close()
   }
 
   // --- the notification ---
 
-  /** The same as the screen says. */
+  /** `raceState` in `src/screen.ts` says the same on the screen. */
+  private enum class State(val title: String, val text: String? = null) {
+    LISTENING("HRun Live · Escuchando"),
+    OFFLINE("HRun Live · Sin conexión", "Te leo lo que llegue a tiempo."),
+    MUTED("HRun Live · En silencio"),
+    NO_HEADPHONES("Sin auriculares: no te leo nada"),
+    NO_VOICE("La voz falla: no te leo nada"),
+  }
+
   private fun show() {
+    if (!working) return
     val state = when {
-      mutedMs > 0 -> MUTED
-      silentMs > OFFLINE_MS -> OFFLINE
-      else -> LISTENING
+      mutedMs > 0 -> State.MUTED
+      isSpeaker() -> State.NO_HEADPHONES
+      voiceFails -> State.NO_VOICE
+      silentMs > OFFLINE_MS -> State.OFFLINE
+      else -> State.LISTENING
     }
     if (state == shownState) return
     shownState = state
     getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(state))
   }
 
-  private fun notification(state: String): Notification = builder("HRun Live · $state")
-    .setContentText(if (state == OFFLINE) "Te leo lo que llegue a tiempo." else null)
+  private fun notification(state: State): Notification = builder(CHANNEL, "En carrera", NotificationManager.IMPORTANCE_LOW, state.title)
+    .setContentText(state.text)
     .setOngoing(true)
     .setOnlyAlertOnce(true)
     .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
     .build()
 
-  /** Something that stays after the race's own notification has gone. */
+  /**
+   * That it has stopped and he has not asked for it. It stays after the race's own notification has gone, and
+   * it sounds and vibrates: that is why it has its own channel.
+   */
   private fun tell(title: String, text: String) = getSystemService(NotificationManager::class.java)
-    .notify(NOTICE_ID, builder(title).setContentText(text).setAutoCancel(true).build())
+    .notify(
+      NOTICE_ID,
+      builder(NOTICE_CHANNEL, "Se ha parado", NotificationManager.IMPORTANCE_HIGH, title).setContentText(text).setAutoCancel(true).build(),
+    )
 
-  private fun builder(title: String): Notification.Builder {
-    val channel = NotificationChannel(CHANNEL, "En carrera", NotificationManager.IMPORTANCE_LOW)
+  private fun builder(id: String, name: String, importance: Int, title: String): Notification.Builder {
+    val channel = NotificationChannel(id, name, importance).apply { enableVibration(importance >= NotificationManager.IMPORTANCE_DEFAULT) }
     getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
-    return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.race_mark).setContentTitle(title).setContentIntent(open)
+    return Notification.Builder(this, id).setSmallIcon(R.drawable.race_mark).setContentTitle(title).setContentIntent(open)
   }
 
   companion object {
@@ -437,13 +515,12 @@ class RaceService : Service(), Script {
     private const val OFFLINE_MS = 30_000L
     private const val LONGEST_RACE_MS = 9 * 3_600_000L
     private const val CHANNEL = "race"
+    private const val NOTICE_CHANNEL = "stopped"
     private const val NOTIFICATION_ID = 1
     private const val NOTICE_ID = 2
     private const val RESUMED = "resumed"
 
-    private const val LISTENING = "Escuchando"
-    private const val OFFLINE = "Sin conexión"
-    private const val MUTED = "En silencio"
+    private const val NO_MORE = "No te leo más mensajes."
 
     const val UNLINKED = "unlinked"
     const val OVER = "over"

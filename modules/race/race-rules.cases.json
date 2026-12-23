@@ -64,6 +64,79 @@
       ]
     },
     {
+      "name": "«Empezar» without coverage: what is made from then on is said when it comes back, and what was made before is told as not said",
+      "steps": [
+        {"at": 0, "waited": 41},
+        {"at": 100000, "begin": true, "since": 41, "says": null},
+        {"at": 130000, "answer": {"now": 1130000, "last": 44, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Vieja.", "made": 1099999, "expires": 1699999, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Justo.", "made": 1100000, "expires": 1700000, "valid": 0}, {"id": 44, "p": 0, "k": null, "say": "Nueva.", "made": 1120000, "expires": 1720000, "valid": 0}]}, "since": 44, "reports": [[42, 2, null]]},
+        {"at": 130000, "says": "Justo."},
+        {"at": 130000, "began": true},
+        {"at": 131000, "ended": true},
+        {"at": 131000, "says": "Nueva."},
+        {"at": 131000, "began": true},
+        {"at": 132000, "ended": true},
+        {"at": 132000, "says": null}
+      ]
+    },
+    {
+      "name": "with coverage too, what was made between the last waiting answer and «Empezar» is told as not said",
+      "steps": [
+        {"at": 0, "waited": 41},
+        {"at": 10000, "begin": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Vieja.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "since": 42, "reports": [[42, 2, null]], "says": null},
+        {"at": 15000, "answer": {"now": 1015000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 0, "k": null, "say": "Nueva.", "made": 1012000, "expires": 1612000, "valid": 0}]}, "says": "Nueva."}
+      ]
+    },
+    {
+      "name": "without a waiting answer the first one only says where to start from",
+      "steps": [
+        {"at": 1000, "begin": true},
+        {"at": 2000, "answer": {"now": 1002000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Quién sabe.", "made": 1001500, "expires": 1601500, "valid": 0}]}, "since": 42, "reports": [], "says": null}
+      ]
+    },
+    {
+      "name": "of the waiting answers the furthest one counts",
+      "steps": [
+        {"at": 0, "waited": 41},
+        {"at": 15000, "waited": 43},
+        {"at": 16000, "waited": 42},
+        {"at": 20000, "begin": true, "since": 43}
+      ]
+    },
+    {
+      "name": "a race begun after another starts where that one left off, with its reports and nothing else of it",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 8000, "mute": 5},
+        {"at": 9000, "finish": true},
+        {"at": 20000, "begin": true, "since": 43, "mutedMs": 0, "says": null, "reports": [[42, 1, 0], [43, 4, null]]},
+        {"at": 20000, "repeat": false},
+        {"at": 20000, "answer": {"now": 1020000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 0, "k": null, "say": "Tu copiloto: tres.", "made": 1015000, "expires": 1615000, "valid": 0}]}, "reports": [[42, 1, 0], [43, 4, null], [44, 2, null]], "says": null}
+      ]
+    },
+    {
+      "name": "a relaunch before the first answer still knows when it was begun",
+      "steps": [
+        {"at": 0, "waited": 41},
+        {"at": 10000, "begin": true},
+        {"at": 20000, "relaunch": true, "since": 41},
+        {"at": 30000, "answer": {"now": 1030000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Vieja.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Nueva.", "made": 1015000, "expires": 1615000, "valid": 0}]}, "reports": [[42, 2, null]], "says": "Nueva."}
+      ]
+    },
+    {
+      "name": "and if the phone was switched off and on, it counts from when it comes back",
+      "steps": [
+        {"at": 900000000, "waited": 41},
+        {"at": 900001000, "begin": true},
+        {"at": 5000, "relaunch": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Vieja.", "made": 1004000, "expires": 1604000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Nueva.", "made": 1007000, "expires": 1607000, "valid": 0}]}, "reports": [[42, 2, null]], "says": "Nueva."}
+      ]
+    },
+    {
       "name": "the copilot goes first, then who waits, then the automatic ones; one at a time",
       "steps": [
         {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
@@ -601,5 +674,17 @@
     {"name": "each quick answer sets the clock again", "answers": [{"sent": 1000, "received": 1200, "now": 900000}, {"sent": 6000, "received": 6100, "now": 905500}], "at": 6100, "server": 905550},
     {"name": "a slow answer does not move a clock that is already set", "answers": [{"sent": 1000, "received": 1200, "now": 900000}, {"sent": 6000, "received": 13000, "now": 905000}], "at": 13200, "server": 912100},
     {"name": "a slow answer is better than no clock", "answers": [{"sent": 1000, "received": 9000, "now": 900000}], "at": 9000, "server": 904000}
+  ],
+  "voice": [
+    {"name": "before anything is known it is not broken", "told": [], "broken": false},
+    {"name": "an engine that is not there", "told": [{"e": "voice", "ok": false}], "broken": true},
+    {"name": "and that comes back", "told": [{"e": "voice", "ok": false}, {"e": "voice", "ok": true}], "broken": false},
+    {"name": "one message that fails is not the voice's end", "told": [{"e": "voice", "ok": true}, {"e": "sayfail", "why": "engine error -3"}], "broken": false},
+    {"name": "two in a row are", "told": [{"e": "voice", "ok": true}, {"e": "sayfail", "why": "engine error -3"}, {"e": "sayfail", "why": "engine error -3"}], "broken": true},
+    {"name": "an engine that connects and never speaks is as good as none", "told": [{"e": "voice", "ok": true}, {"e": "sayfail", "why": "no answer from the voice"}, {"e": "voice", "ok": true}, {"e": "sayfail", "why": "no answer from the voice"}, {"e": "voice", "ok": true}], "broken": true},
+    {"name": "starting to sound proves nothing yet", "told": [{"e": "sayfail", "why": "stopped"}, {"e": "sayfail", "why": "stopped"}, {"e": "say"}], "broken": true},
+    {"name": "one message said to the end does", "told": [{"e": "voice", "ok": false}, {"e": "sayfail", "why": "stopped"}, {"e": "sayfail", "why": "stopped"}, {"e": "said"}], "broken": false},
+    {"name": "and the count begins again", "told": [{"e": "sayfail", "why": "stopped"}, {"e": "said"}, {"e": "sayfail", "why": "stopped"}], "broken": false},
+    {"name": "a call that cuts a message says nothing of the voice", "told": [{"e": "sayfail", "why": "interrupted"}, {"e": "sayfail", "why": "interrupted"}, {"e": "sayfail", "why": "interrupted"}], "broken": false}
   ]
 }
