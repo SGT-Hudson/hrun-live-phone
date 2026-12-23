@@ -23,6 +23,11 @@ public enum Fake {
   public nonisolated(unsafe) static var autoPlay = true
   public nonisolated(unsafe) static var engineStartFails = false
   public nonisolated(unsafe) static var activationFails = false
+  /// A phone call has the audio: nobody else gets it [doc: `insufficientPriority`].
+  public nonisolated(unsafe) static var inCall = false
+  /// The synthesiser takes what it is given and never speaks of it again.
+  public nonisolated(unsafe) static var voiceHangs = false
+  public nonisolated(unsafe) static var ports: [AVAudioSession.Port] = [.headphones]
   /// Whether `write` also tells the delegate that it started and finished: Apple does not say
   /// (forum 678287 is about using the two together).
   public nonisolated(unsafe) static var writeCallsDelegate = false
@@ -35,6 +40,9 @@ public enum Fake {
     autoPlay = true
     engineStartFails = false
     activationFails = false
+    inCall = false
+    voiceHangs = false
+    ports = [.headphones]
     writeCallsDelegate = false
     engines = []
     players = []
@@ -366,12 +374,16 @@ public let AVAudioSessionInterruptionTypeKey = "AVAudioSessionInterruptionTypeKe
 
 open class AVAudioSessionPortDescription: NSObject {
   /// `var portType: AVAudioSession.Port { get }`
-  public let portType: AVAudioSession.Port = .headphones
+  public let portType: AVAudioSession.Port
+
+  init(_ port: AVAudioSession.Port) {
+    portType = port
+  }
 }
 
 open class AVAudioSessionRouteDescription: NSObject {
   /// `var outputs: [AVAudioSessionPortDescription] { get }`
-  public let outputs = [AVAudioSessionPortDescription()]
+  public let outputs = Fake.ports.map(AVAudioSessionPortDescription.init)
 }
 
 open class AVAudioSession: NSObject {
@@ -419,6 +431,18 @@ open class AVAudioSession: NSObject {
     public static let bluetoothHFP = Port(rawValue: "BluetoothHFP")
     public static let headphones = Port(rawValue: "Headphones")
     public static let usbAudio = Port(rawValue: "USBAudio")
+    /// `static let builtInSpeaker: AVAudioSession.Port`
+    public static let builtInSpeaker = Port(rawValue: "Speaker")
+    /// `static let builtInReceiver: AVAudioSession.Port`
+    public static let builtInReceiver = Port(rawValue: "Receiver")
+    public static let carAudio = Port(rawValue: "CarAudio")
+  }
+
+  /// `enum Code` of `struct AVAudioSession.ErrorCode`: the four letters `!pri` and `!int`.
+  public enum ErrorCode: Int {
+    case insufficientPriority = 561_017_449
+    case cannotInterruptOthers = 560_557_684
+    case unspecified = 2_003_329_396
   }
 
   public enum InterruptionType: UInt {
@@ -453,7 +477,8 @@ open class AVAudioSession: NSObject {
   /// go with audio running stops that audio, makes it inactive and answers busy [doc].
   public func setActive(_ active: Bool, options: SetActiveOptions = []) throws {
     if active {
-      if Fake.activationFails { throw NSError(domain: NSOSStatusErrorDomain, code: 561_017_449) }
+      if Fake.inCall { throw NSError(domain: NSOSStatusErrorDomain, code: ErrorCode.insufficientPriority.rawValue) }
+      if Fake.activationFails { throw NSError(domain: NSOSStatusErrorDomain, code: ErrorCode.unspecified.rawValue) }
       self.active = true
       Fake.call("session active")
       return
@@ -478,9 +503,15 @@ public enum AVSpeechBoundary: Int {
 open class AVSpeechSynthesisVoice: NSObject {
   /// `var identifier: String { get }`
   public let identifier: String
+  /// `var language: String { get }`
+  public let language: String
+
+  /// `class func speechVoices() -> [AVSpeechSynthesisVoice]`
+  public static func speechVoices() -> [AVSpeechSynthesisVoice] { [] }
 
   /// `init?(language languageCode: String?)`
   public init?(language languageCode: String?) {
+    language = languageCode ?? ""
     identifier = "com.apple.voice.compact.\(languageCode ?? "").Monica"
   }
 }
@@ -527,6 +558,7 @@ open class AVSpeechSynthesizer: NSObject {
   /// `func speak(_ utterance: AVSpeechUtterance)`: here it starts and ends a moment later.
   public func speak(_ utterance: AVSpeechUtterance) {
     Fake.call("speak")
+    guard !Fake.voiceHangs else { return }
     DispatchQueue.global().async { [weak self] in
       guard let self else { return }
       self.delegate?.speechSynthesizer(self, didStart: utterance)

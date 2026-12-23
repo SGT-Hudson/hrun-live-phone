@@ -5,10 +5,9 @@
 #
 #   phone/tools/mirror.sh            # from anywhere inside the hrun-live checkout
 #
-# What goes: `git archive HEAD:phone` minus tools/test-address (the hosting of the test address,
-# not needed to build), plus .github/workflows/ios.yml from tools/mirror-ios.yml. One commit per
-# snapshot, no history of hrun-live. Commits are authored with GitHub's no-reply address, never a
-# personal one. The mirror is deleted or made private after the race (2027-03-14).
+# What goes: `git archive HEAD:phone` (every file in git under phone/ is public from then on), plus
+# .github/workflows/ios.yml from tools/mirror-ios.yml. One commit per snapshot, no history of
+# hrun-live. Commits are authored with GitHub's no-reply address, never a personal one. The mirror is deleted or made private after the race.
 set -euo pipefail
 
 REPO=SGT-Hudson/hrun-live-phone
@@ -27,7 +26,6 @@ trap 'rm -rf "$work"' EXIT
 gh repo clone "$REPO" "$work/repo" -- --quiet
 find "$work/repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 git -C "$top" archive "HEAD:phone" | tar -x -C "$work/repo"
-rm -rf "$work/repo/tools/test-address"
 mkdir -p "$work/repo/.github/workflows"
 cp "$top/phone/tools/mirror-ios.yml" "$work/repo/.github/workflows/ios.yml"
 

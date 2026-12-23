@@ -1,80 +1,605 @@
 {
-  "messages": [
+  "races": [
     {
       "name": "the first answer only says where to start from",
-      "steps": [{ "last": 41, "ids": [], "take": [], "since": 41 }]
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}, "since": 41, "says": null}
+      ]
     },
     {
-      "name": "messages made before the test are never taken, even if the first answer brings them",
+      "name": "messages made before «Empezar» are never said, even if the first answer brings them",
       "steps": [
-        { "last": 41, "ids": [40, 41], "take": [], "since": 41 },
-        { "last": 42, "ids": [42], "take": [42], "since": 42 }
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [{"id": 41, "p": 0, "k": null, "say": "Vieja.", "made": 1000000, "expires": 1600000, "valid": 0}]}, "since": 41, "says": null},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Nueva.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "since": 42, "says": "Nueva."}
       ]
     },
     {
       "name": "the same answer twice gives each message once",
       "steps": [
-        { "last": 41, "ids": [], "take": [], "since": 41 },
-        { "last": 42, "ids": [42], "take": [42], "since": 42 },
-        { "last": 42, "ids": [42], "take": [], "since": 42 }
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "since": 42},
+        {"at": 5000, "says": "Una."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "since": 42, "says": null}
       ]
     },
     {
       "name": "several at once come out in order and without repeats",
       "steps": [
-        { "last": 41, "ids": [], "take": [], "since": 41 },
-        { "last": 44, "ids": [44, 42, 43, 42], "take": [42, 43, 44], "since": 44 }
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 0, "k": null, "say": "C.", "made": 1003000, "expires": 1603000, "valid": 0}, {"id": 42, "p": 0, "k": null, "say": "A.", "made": 1001000, "expires": 1601000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "B.", "made": 1002000, "expires": 1602000, "valid": 0}, {"id": 42, "p": 0, "k": null, "say": "A.", "made": 1001000, "expires": 1601000, "valid": 0}]}, "since": 44},
+        {"at": 5000, "says": "A."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "ended": true},
+        {"at": 6000, "says": "B."},
+        {"at": 6000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": "C."},
+        {"at": 7000, "began": true},
+        {"at": 8000, "ended": true},
+        {"at": 8000, "says": null}
       ]
     },
     {
       "name": "a late answer with an old id changes nothing",
       "steps": [
-        { "last": 41, "ids": [], "take": [], "since": 41 },
-        { "last": 43, "ids": [42, 43], "take": [42, 43], "since": 43 },
-        { "last": 42, "ids": [42], "take": [], "since": 43 }
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": []}, "since": 43},
+        {"at": 6000, "answer": {"now": 1006000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Vieja.", "made": 1003000, "expires": 1603000, "valid": 0}]}, "since": 43, "says": null}
       ]
     },
     {
-      "name": "a restarted service goes on from the id it had saved",
-      "resume": 43,
-      "steps": [{ "last": 45, "ids": [43, 44, 45], "take": [44, 45], "since": 45 }]
+      "name": "the cursor goes to the last id even when that message is not for the voice",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 45, "every": 5, "msgs": []}, "since": 45, "says": null}
+      ]
+    },
+    {
+      "name": "a message that cannot be read is left out, and the rest are said",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "say": null}, {"id": 43, "p": 0, "k": null, "say": "Buena.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "since": 43, "says": "Buena."}
+      ]
+    },
+    {
+      "name": "the copilot goes first, then who waits, then the automatic ones; one at a time",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 45, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1001000, "expires": 1091000, "valid": 0}, {"id": 43, "p": 1, "k": null, "say": "Alguien te espera.", "made": 1002000, "expires": 1602000, "valid": 0}, {"id": 44, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1003000, "expires": 1603000, "valid": 0}, {"id": 45, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1004000, "expires": 1604000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true, "says": null},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": "Tu copiloto: dos."},
+        {"at": 7000, "began": true},
+        {"at": 9000, "ended": true},
+        {"at": 9000, "says": "Alguien te espera."},
+        {"at": 9000, "began": true},
+        {"at": 11000, "ended": true},
+        {"at": 11000, "says": "Kilómetro 28."},
+        {"at": 11000, "began": true},
+        {"at": 13000, "ended": true},
+        {"at": 13000, "says": null, "reports": [[44, 1, 2000], [45, 1, 3000], [43, 1, 7000], [42, 1, 10000]]}
+      ]
+    },
+    {
+      "name": "what arrives while one sounds waits, whoever it is from",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}, "says": "Kilómetro 28."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "answer": {"now": 1006000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 0, "k": null, "say": "Tu copiloto: para.", "made": 1006000, "expires": 1606000, "valid": 0}]}, "says": null},
+        {"at": 8000, "ended": true, "says": "Tu copiloto: para."}
+      ]
+    },
+    {
+      "name": "one that expired before its turn is not said",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1009000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 9000, "ended": true},
+        {"at": 9000, "says": null, "reports": [[42, 1, 0], [43, 2, null]]}
+      ]
+    },
+    {
+      "name": "one is still said just before it expires",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1009000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 8999, "ended": true},
+        {"at": 8999, "says": "Kilómetro 28."}
+      ]
+    },
+    {
+      "name": "`valid` counts from the arrival, not from when it was made",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 9000, "answer": {"now": 1009000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1008000, "expires": 1608000, "valid": 0}, {"id": 43, "p": 1, "k": null, "say": "Vale.", "made": 1001000, "expires": 1101000, "valid": 10}]}},
+        {"at": 9000, "says": "Tu copiloto: una."},
+        {"at": 9000, "began": true},
+        {"at": 18999, "ended": true},
+        {"at": 18999, "says": "Vale."}
+      ]
+    },
+    {
+      "name": "and it is over that long after the arrival",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 9000, "answer": {"now": 1009000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1008000, "expires": 1608000, "valid": 0}, {"id": 43, "p": 1, "k": null, "say": "Vale.", "made": 1001000, "expires": 1101000, "valid": 10}]}},
+        {"at": 9000, "says": "Tu copiloto: una."},
+        {"at": 9000, "began": true},
+        {"at": 19000, "ended": true},
+        {"at": 19000, "says": null, "reports": [[42, 1, 1000], [43, 2, null]]}
+      ]
+    },
+    {
+      "name": "`valid` never goes past when it expires",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 9000, "answer": {"now": 1009000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1008000, "expires": 1608000, "valid": 0}, {"id": 43, "p": 1, "k": null, "say": "Vale.", "made": 1001000, "expires": 1012000, "valid": 30}]}},
+        {"at": 9000, "says": "Tu copiloto: una."},
+        {"at": 9000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 12000, "says": null}
+      ]
+    },
+    {
+      "name": "a newer km takes the place of an older one that waits",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 44, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1001000, "expires": 1091000, "valid": 0}, {"id": 43, "p": 2, "k": "point", "say": "Kilómetro 28: gel.", "made": 1001000, "expires": 1090000, "valid": 0}, {"id": 44, "p": 2, "k": "km", "say": "Kilómetro 29.", "made": 1004000, "expires": 1094000, "valid": 0}]}},
+        {"at": 5000, "reports": [[42, 2, null]]},
+        {"at": 5000, "says": "Kilómetro 28: gel."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": "Kilómetro 29."},
+        {"at": 7000, "began": true},
+        {"at": 9000, "ended": true},
+        {"at": 9000, "says": null}
+      ]
+    },
+    {
+      "name": "in another answer too, and not the one that is sounding",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}, "says": "Kilómetro 28."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "answer": {"now": 1006000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 2, "k": "km", "say": "Kilómetro 29.", "made": 1006000, "expires": 1096000, "valid": 0}]}},
+        {"at": 7000, "answer": {"now": 1007000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 2, "k": "km", "say": "Kilómetro 30.", "made": 1007000, "expires": 1097000, "valid": 0}]}, "reports": [[43, 2, null]]},
+        {"at": 8000, "ended": true, "says": "Kilómetro 30.", "reports": [[43, 2, null], [42, 1, 0]]}
+      ]
+    },
+    {
+      "name": "the copilot's never replace one another, not even about a km; nor do two of an unknown kind",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 45, "every": 5, "msgs": [{"id": 42, "p": 0, "k": "km", "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": "km", "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 44, "p": 2, "k": null, "say": "Rara una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 45, "p": 2, "k": null, "say": "Rara dos.", "made": 1005000, "expires": 1605000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "ended": true},
+        {"at": 6000, "says": "Tu copiloto: dos."},
+        {"at": 6000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": "Rara una."},
+        {"at": 7000, "began": true},
+        {"at": 8000, "ended": true},
+        {"at": 8000, "says": "Rara dos."},
+        {"at": 8000, "began": true},
+        {"at": 9000, "ended": true}
+      ]
+    },
+    {
+      "name": "a minute late is still said as it is",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 60000, "answer": {"now": 1060000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: bebe.", "made": 1000000, "expires": 1600000, "valid": 0}]}, "says": "Tu copiloto: bebe."}
+      ]
+    },
+    {
+      "name": "over a minute late, it says how long ago",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 60001, "answer": {"now": 1060001, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: bebe.", "made": 1000000, "expires": 1600000, "valid": 0}]}, "says": "Hace 1 minuto, Tu copiloto: bebe."}
+      ]
+    },
+    {
+      "name": "the minutes are whole ones",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 119999, "answer": {"now": 1119999, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: bebe.", "made": 1000000, "expires": 1600000, "valid": 0}]}, "says": "Hace 1 minuto, Tu copiloto: bebe."}
+      ]
+    },
+    {
+      "name": "and from two on, the plural",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 170000, "answer": {"now": 1170000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 200000, "answer": {"now": 1200000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: bebe.", "made": 1000000, "expires": 1600000, "valid": 0}]}, "says": "Hace 3 minutos, Tu copiloto: bebe."}
+      ]
+    },
+    {
+      "name": "the lateness is counted at its turn, not when it arrives",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 58000, "answer": {"now": 1058000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1058000, "expires": 1658000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1001000, "expires": 1601000, "valid": 0}]}},
+        {"at": 58000, "says": "Tu copiloto: una."},
+        {"at": 58000, "began": true},
+        {"at": 63000, "ended": true},
+        {"at": 63000, "says": "Hace 1 minuto, Tu copiloto: dos."}
+      ]
+    },
+    {
+      "name": "only the copilot's say it",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 70000, "answer": {"now": 1070000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1000000, "expires": 1090000, "valid": 0}]}, "says": "Kilómetro 28."}
+      ]
+    },
+    {
+      "name": "the words are the server's, and the last ones it gave",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "late": ["De hace un minuto: ", "De hace {n} minutos: "], "msgs": []}},
+        {"at": 130000, "answer": {"now": 1130000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: bebe.", "made": 1000000, "expires": 1600000, "valid": 0}]}, "says": "De hace 2 minutos: Tu copiloto: bebe."}
+      ]
+    },
+    {
+      "name": "muting marks what waits, and what arrives meanwhile is never said",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "mute": 5, "reports": [[43, 4, null]], "mutedMs": 300000},
+        {"at": 7000, "ended": true, "says": null, "reports": [[43, 4, null], [42, 1, 0]]},
+        {"at": 10000, "answer": {"now": 1010000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1010000, "expires": 1100000, "valid": 0}]}, "reports": [[43, 4, null], [42, 1, 0], [44, 4, null]], "says": null},
+        {"at": 150000, "answer": {"now": 1150000, "last": 44, "every": 5, "msgs": []}},
+        {"at": 305999, "answer": {"now": 1305999, "last": 45, "every": 5, "msgs": [{"id": 45, "p": 0, "k": null, "say": "Tu copiloto: tres.", "made": 1305999, "expires": 1905999, "valid": 0}]}, "says": null},
+        {"at": 306000, "answer": {"now": 1306000, "last": 46, "every": 5, "msgs": [{"id": 46, "p": 0, "k": null, "say": "Tu copiloto: cuatro.", "made": 1306000, "expires": 1906000, "valid": 0}]}, "says": "Tu copiloto: cuatro.", "mutedMs": 0}
+      ]
+    },
+    {
+      "name": "unmuting brings the voice back, but not what it missed",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 1000, "mute": 5},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": null, "mutedMs": 296000},
+        {"at": 6000, "unmute": true, "mutedMs": 0, "says": null},
+        {"at": 10000, "answer": {"now": 1010000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1010000, "expires": 1610000, "valid": 0}]}, "says": "Tu copiloto: dos."}
+      ]
+    },
+    {
+      "name": "with only the phone's own speaker it says nothing and marks it",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}, "reports": [[42, 4, null], [43, 4, null]], "says": null, "speaker": true},
+        {"at": 6000, "says": null},
+        {"at": 10000, "answer": {"now": 1010000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 2, "k": "km", "say": "Kilómetro 29.", "made": 1010000, "expires": 1100000, "valid": 0}]}, "says": "Kilómetro 29."}
+      ]
+    },
+    {
+      "name": "the output is looked at when its turn comes",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": null, "speaker": true, "reports": [[42, 1, 0], [43, 4, null]]}
+      ]
+    },
+    {
+      "name": "repeating says the last one again and does not report it again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 1000, "repeat": false, "says": null},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}},
+        {"at": 5000, "says": "Kilómetro 28."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 100000, "repeat": true, "says": "Kilómetro 28."},
+        {"at": 100000, "began": true},
+        {"at": 102000, "ended": true, "says": null, "reports": [[42, 1, 0]]}
+      ]
+    },
+    {
+      "name": "a repeat waits for the one that sounds, goes before the ones that wait, and is asked once",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 5500, "repeat": true, "says": null},
+        {"at": 5600, "repeat": true},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": "Tu copiloto: una."},
+        {"at": 7000, "began": true},
+        {"at": 9000, "ended": true},
+        {"at": 9000, "says": "Tu copiloto: dos."}
+      ]
+    },
+    {
+      "name": "a repeat is asked with a tap, so it is said when muted and through the speaker too",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}},
+        {"at": 5000, "says": "Kilómetro 28."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 8000, "mute": 5},
+        {"at": 9000, "repeat": true, "says": "Kilómetro 28.", "speaker": true}
+      ]
+    },
+    {
+      "name": "a copilot's repeated later says how long ago",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: bebe.", "made": 1005000, "expires": 1605000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: bebe."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 130000, "repeat": true, "says": "Hace 2 minutos, Tu copiloto: bebe."}
+      ]
+    },
+    {
+      "name": "the phone's own phrases are not repeated",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}},
+        {"at": 5000, "says": "Kilómetro 28."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 185000, "says": "Sin conexión."},
+        {"at": 185000, "began": true},
+        {"at": 186000, "ended": true},
+        {"at": 187000, "repeat": true, "says": "Kilómetro 28."}
+      ]
+    },
+    {
+      "name": "only the reports that a call carried are forgotten",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 7000, "says": "Tu copiloto: dos."},
+        {"at": 7000, "began": true},
+        {"at": 9000, "ended": true},
+        {"at": 9000, "settled": 1, "reports": [[43, 1, 2000]]},
+        {"at": 9000, "settled": 1, "reports": []}
+      ]
+    },
+    {
+      "name": "a message made in the future of the phone's clock is not late",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005400, "expires": 1605400, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true, "reports": [[42, 1, 0]]}
+      ]
+    },
+    {
+      "name": "a voice that fails before it sounds is tried three times",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 6000, "failed": true, "says": "Tu copiloto: una.", "reports": []},
+        {"at": 7000, "failed": true, "says": "Tu copiloto: una."},
+        {"at": 8000, "failed": true, "says": null, "reports": [[42, 3, null]]}
+      ]
+    },
+    {
+      "name": "between two tries it can expire",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1006000, "valid": 0}]}, "says": "Kilómetro 28."},
+        {"at": 6000, "failed": true, "says": null, "reports": [[42, 2, null]]}
+      ]
+    },
+    {
+      "name": "one that fails halfway may have been heard: it is not said again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "failed": true, "says": null, "reports": [[42, 3, null]]}
+      ]
+    },
+    {
+      "name": "one that was cut can be asked for again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "failed": true},
+        {"at": 7000, "repeat": true, "says": "Tu copiloto: una."}
+      ]
+    },
+    {
+      "name": "a relaunch goes on from the saved id, and what was said is still to be told",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 9000, "relaunch": true, "since": 42, "reports": [[42, 1, 0]], "says": null},
+        {"at": 10000, "answer": {"now": 1010000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1009000, "expires": 1609000, "valid": 0}]}, "since": 43, "says": "Tu copiloto: dos."}
+      ]
+    },
+    {
+      "name": "one that was being said when the app died is not said again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 6000, "relaunch": true, "reports": [[42, 3, null]]},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": []}, "says": null}
+      ]
+    },
+    {
+      "name": "the ones that waited are said when the server's hour is known again, if they are still worth it",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 44, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 44, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1020000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 9000, "relaunch": true, "says": null},
+        {"at": 30000, "answer": {"now": 1030000, "last": 44, "every": 5, "msgs": []}, "reports": [[42, 3, null], [44, 2, null]], "says": "Tu copiloto: dos."}
+      ]
+    },
+    {
+      "name": "a relaunch keeps the last one said, the silence and the words",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "net": ["Me quedo sola.", "Ya estoy."], "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1005000, "expires": 1095000, "valid": 0}]}},
+        {"at": 5000, "says": "Kilómetro 28."},
+        {"at": 5000, "began": true},
+        {"at": 7000, "ended": true},
+        {"at": 8000, "mute": 5},
+        {"at": 9000, "relaunch": true, "mutedMs": 299000},
+        {"at": 10000, "repeat": true, "says": "Kilómetro 28."},
+        {"at": 11000, "ended": true},
+        {"at": 12000, "unmute": true},
+        {"at": 189000, "says": "Me quedo sola."}
+      ]
+    },
+    {
+      "name": "after the phone was switched off and on, a silence does not last for ever",
+      "steps": [
+        {"at": 900000000, "answer": {"now": 901000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 900001000, "mute": 5},
+        {"at": 5000, "relaunch": true, "mutedMs": 0}
+      ]
+    },
+    {
+      "name": "three minutes without an answer are said once, and the return once, before any message",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 179999, "says": null},
+        {"at": 180000, "says": "Sin conexión."},
+        {"at": 180000, "began": true},
+        {"at": 181000, "ended": true},
+        {"at": 181000, "says": null},
+        {"at": 400000, "says": null},
+        {"at": 500000, "answer": {"now": 1500000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1490000, "expires": 2090000, "valid": 0}]}, "reports": []},
+        {"at": 500000, "says": "Vuelve la conexión."},
+        {"at": 500000, "began": true},
+        {"at": 501000, "ended": true, "reports": []},
+        {"at": 501000, "says": "Tu copiloto: una."}
+      ]
+    },
+    {
+      "name": "a shorter cut says nothing either way",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 170000, "says": null},
+        {"at": 175000, "answer": {"now": 1175000, "last": 41, "every": 5, "msgs": []}, "says": null},
+        {"at": 354999, "says": null}
+      ]
+    },
+    {
+      "name": "a signal that comes and goes says it once every ten minutes",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 180000, "says": "Sin conexión."},
+        {"at": 180000, "began": true},
+        {"at": 181000, "ended": true},
+        {"at": 190000, "answer": {"now": 1190000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 190000, "says": "Vuelve la conexión."},
+        {"at": 190000, "began": true},
+        {"at": 191000, "ended": true},
+        {"at": 400000, "says": null},
+        {"at": 410000, "answer": {"now": 1410000, "last": 41, "every": 5, "msgs": []}, "says": null},
+        {"at": 779999, "says": null},
+        {"at": 780000, "says": "Sin conexión."}
+      ]
+    },
+    {
+      "name": "muted, it says neither",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 170000, "mute": 5},
+        {"at": 185000, "says": null},
+        {"at": 200000, "answer": {"now": 1200000, "last": 41, "every": 5, "msgs": []}, "says": null},
+        {"at": 210000, "unmute": true, "says": null}
+      ]
+    },
+    {
+      "name": "the return is not said either if he muted in between",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 180000, "says": "Sin conexión."},
+        {"at": 180000, "began": true},
+        {"at": 181000, "ended": true},
+        {"at": 190000, "mute": 5},
+        {"at": 200000, "answer": {"now": 1200000, "last": 41, "every": 5, "msgs": []}, "says": null},
+        {"at": 210000, "unmute": true, "says": null}
+      ]
+    },
+    {
+      "name": "nor through the phone's own speaker",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 185000, "says": null, "speaker": true},
+        {"at": 190000, "says": "Sin conexión."}
+      ]
+    },
+    {
+      "name": "it waits for the one that sounds",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 185000, "says": null},
+        {"at": 186000, "ended": true, "says": "Sin conexión."}
+      ]
+    },
+    {
+      "name": "with no answer since «Empezar» it says it with its own words",
+      "steps": [
+        {"at": 0, "says": null},
+        {"at": 180000, "says": "Sin conexión."},
+        {"at": 181000, "ended": true},
+        {"at": 200000, "answer": {"now": 1200000, "last": 41, "every": 5, "msgs": []}, "since": 41, "says": "Vuelve la conexión."}
+      ]
+    },
+    {
+      "name": "a voice that fails on its own phrase does not insist",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 180000, "says": "Sin conexión."},
+        {"at": 181000, "failed": true, "says": null, "reports": []}
+      ]
+    },
+    {
+      "name": "a relaunch in the middle of a cut does not say it again, and says the return",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 180000, "says": "Sin conexión."},
+        {"at": 180000, "began": true},
+        {"at": 181000, "ended": true},
+        {"at": 200000, "relaunch": true},
+        {"at": 390000, "says": null},
+        {"at": 400000, "answer": {"now": 1400000, "last": 41, "every": 5, "msgs": []}, "says": "Vuelve la conexión."}
+      ]
+    },
+    {
+      "name": "finishing marks what was left as his own silence",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 43, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1005000, "expires": 1605000, "valid": 0}, {"id": 43, "p": 0, "k": null, "say": "Tu copiloto: dos.", "made": 1005000, "expires": 1605000, "valid": 0}]}, "says": "Tu copiloto: una."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "finish": true, "says": null, "reports": [[42, 4, null], [43, 4, null]]}
+      ]
     }
-  ],
-  "expired": [
-    { "name": "before its time", "expires": 120000, "server": 119999, "expired": false },
-    { "name": "at its time", "expires": 120000, "server": 120000, "expired": true },
-    { "name": "after its time", "expires": 120000, "server": 500000, "expired": true }
   ],
   "clock": [
-    {
-      "name": "the server's hour is the one in the middle of the request",
-      "answers": [{ "sent": 1000, "received": 1200, "now": 900000 }],
-      "at": 6200,
-      "server": 905100
-    },
-    {
-      "name": "each quick answer sets the clock again",
-      "answers": [
-        { "sent": 1000, "received": 1200, "now": 900000 },
-        { "sent": 6000, "received": 6100, "now": 905500 }
-      ],
-      "at": 6100,
-      "server": 905550
-    },
-    {
-      "name": "a slow answer does not move a clock that is already set",
-      "answers": [
-        { "sent": 1000, "received": 1200, "now": 900000 },
-        { "sent": 6000, "received": 13000, "now": 905000 }
-      ],
-      "at": 13200,
-      "server": 912100
-    },
-    {
-      "name": "a slow answer is better than no clock",
-      "answers": [{ "sent": 1000, "received": 9000, "now": 900000 }],
-      "at": 9000,
-      "server": 904000
-    }
+    {"name": "the server's hour is the one in the middle of the request", "answers": [{"sent": 1000, "received": 1200, "now": 900000}], "at": 6200, "server": 905100},
+    {"name": "each quick answer sets the clock again", "answers": [{"sent": 1000, "received": 1200, "now": 900000}, {"sent": 6000, "received": 6100, "now": 905500}], "at": 6100, "server": 905550},
+    {"name": "a slow answer does not move a clock that is already set", "answers": [{"sent": 1000, "received": 1200, "now": 900000}, {"sent": 6000, "received": 13000, "now": 905000}], "at": 13200, "server": 912100},
+    {"name": "a slow answer is better than no clock", "answers": [{"sent": 1000, "received": 9000, "now": 900000}], "at": 9000, "server": 904000}
   ]
 }

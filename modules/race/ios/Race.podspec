@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'Race'
   s.version = '1.0.0'
-  s.summary = 'The part of the test app that works with the screen locked'
+  s.summary = 'The part of the app that works with the screen locked'
   s.homepage = 'https://docs.expo.dev/modules/overview/'
   s.license = 'UNLICENSED'
   s.author = 'local'

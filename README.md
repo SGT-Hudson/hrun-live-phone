@@ -1,128 +1,126 @@
-# phone: the test app
+# phone: HRun Live · Voz
 
-An instrument, not a product. It answers one question before the real app is designed: **with the
-screen locked, music in another app and mobile data, does every message sound for five hours, how
-late, does the phone put the app to sleep, and how much battery goes?**
+The runner's phone app. It reads aloud, through the headphones and over the runner's own music, the messages
+that reach the watch. It asks the web for them, works for hours with the screen locked, and tells the
+server what it did with each one. Android and iPhone.
+
+Design: `docs/superpowers/specs/2026-12-22-app-del-movil-design.md`. The server side, and how to link a phone:
+«El móvil del corredor» in `docs/operations.md`. It grew from the test app of the 10-01 street test (branch
+`feat/app-test`), which is still another app.
 
 It lives in `phone/` and not in `app/` because Next.js takes a root folder called `app/` as the web's
-routes. The web then builds without an error and serves only a 404.
+routes. The root's lint, typecheck, tests and build do not look in here, and nothing here reads from the root.
 
-The root's lint, typecheck, tests and build do not look in here, and nothing here reads from the root.
-The app holds no key and no address, has no telemetry, and never talks to the real server.
+**Everything in git under `phone/` is public**: `tools/mirror.sh` copies it to a public repo to build the
+iPhone app. No names of people, keys or addresses other than live.hudsn.app.
 
 ## Pieces
 
 | Where | What |
 |---|---|
-| `App.tsx` | The one screen, in Spanish |
+| `App.tsx` | Which screen is shown, linking, and links from outside |
+| `src/*-screen.tsx`, `src/ui.tsx` | The screens «Enlazar», «Antes de salir», «En carrera» and «Detalles», and what they are made of |
+| `src/screen.ts`, `checklist.ts`, `code.ts`, `pair.ts`, `session.ts`, `text.ts` | What the screens decide and say. Pure, with tests |
 | `src/report.ts` | From the log to the report. Pure, with tests |
-| `modules/race/` | The part that works during the race, as a local Expo module |
-| `modules/race/race-rules.cases.json` | Which message is new, which has expired, what time it is on the server. Kotlin and Swift both run these cases |
-| `modules/race/android/` | Kotlin: foreground service, voice, log |
-| `modules/race/ios/` | Swift. **Not compiled for iPhone and never run** |
+| `modules/race/` | The part that works during the race, as a local Expo module. `index.ts` is all that JavaScript can ask of it |
+| `modules/race/race-rules.cases.json` | The queue's rules as cases: Kotlin and Swift both run them |
+| `modules/race/android/`, `modules/race/ios/` | Kotlin and Swift, file by file: `RaceRules` (the queue, pure), `RaceStore` (what outlives the process), `Exchange` (the calls), `Linked` (the calls without a race), `RaceService`/`RaceRunner` (the loop), `Speaker` (the voice), `Phone`, `RaceLog`, `Vault` |
 | `modules/race/ios-tests/` | The Swift that runs on Linux: the shared rules, and `Speaker.swift` against stand-ins for AVFoundation |
-| `tools/test-server.mjs` | The test address |
-| `tools/test-address/` | The same address on public https, as the Vercel project `hrun-live-prueba` (deleted after the 10-01 test) |
+| `app.config.ts` | Name, id, icon, permissions, and the address |
+| `assets/` | The icon, drawn from `src/lib/logo-icon.tsx`, and the marks of the checklist |
 | `tools/build-apk.sh` | The APK |
 | `tools/mirror.sh`, `tools/mirror-ios.yml` | The iPhone build: a snapshot of this folder goes to the public repo `SGT-Hudson/hrun-live-phone`, where GitHub's Macs build it for free (this account's private repos are blocked by billing). Deleted or made private after the race |
-| `docs/ios-build.workflow.yml` | Draft of the build on one of GitHub's Macs. It is not in `.github/`, so it does not run |
 
 ## Commands
 
 Node 22.18 or later (`nvm use 22`).
 
 - `npm ci`, then `npm run typecheck` and `npm test`
-- `npm run server -- --every 60`
-- `npm run apk` needs JDK 17 and the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`. It also runs the
-  Kotlin tests. The first time it downloads about 5 GB and takes a good while.
+- `npm run apk`: needs JDK 17 and the Android SDK in `~/Android/Sdk` or `ANDROID_HOME`. It also runs the Kotlin
+  tests. The first time it downloads about 5 GB and takes a good while.
+- `PHONE_TEST_URL=http://10.0.2.2:3100 npm run apk`: a test build for that address. It is another app, «HRun
+  Live (prueba)», with its own id, so it never takes the real one's place. `10.0.2.2` is the computer, seen from an
+  emulator. The real app only talks to `https://live.hudsn.app` and there is no way to change it on the phone.
+- `tools/mirror.sh`: the iPhone build. `gh run watch -R SGT-Hudson/hrun-live-phone`, then `gh run download`. The IPA is
+  not signed: whoever installs it signs it.
 - Swift rules, with any Swift compiler, from `modules/race`:
   `swiftc ios/RaceRules.swift ios-tests/main.swift -o /tmp/race-rules && /tmp/race-rules race-rules.cases.json`
-- The voice variants, with a Swift 6 compiler for Linux (not on a Mac, where the real AVFoundation is
-  the check), from `modules/race`: `ios-tests/check-speaker.sh`. It compiles `Speaker.swift` and
-  `RaceStore.swift` against `ios-tests/stand-ins/AVFoundation.swift`, whose declarations are copied from
-  Apple's pages, and runs `ios-tests/speaker/main.swift`. That checks the bookkeeping of the three
-  variants, not how iOS behaves. `RaceRunner.swift` and `RaceModule.swift` are not compiled by it, only
-  parsed (`swiftc -parse ios/RaceModule.swift ios/RaceRunner.swift`), so their types are unchecked. The
-  toolchain for Ubuntu 24.04 also wants `libncurses.so.6`: `apt download libncurses6`, unpack it with
+- The voice, with a Swift 6 compiler for Linux (not on a Mac, where the real AVFoundation is the check), from
+  `modules/race`: `ios-tests/check-speaker.sh`. It checks the bookkeeping of the three variants, not how iOS behaves.
+  The toolchain for Ubuntu 24.04 also wants `libncurses.so.6`: `apt download libncurses6`, unpack it with
   `dpkg-deb -x` and point `LD_LIBRARY_PATH` at it, without installing anything.
 
-`android/` and `ios/` are generated: change `app.json` or the module, never them. The APK is a release
-build, so it carries its JavaScript and needs no development server. It is signed with a throwaway key
-that the script makes in `.signing/`. With another key the phone asks to uninstall first, and that
-deletes the logs.
+`android/` and `ios/` are generated: change `app.config.ts` or the module, never them.
+
+**The signing key.** The APK is signed with a key that never changes, in `.superpowers/phone-signing/` of the main
+checkout (out of git; `PHONE_SIGNING` for another place). An APK signed with another one does not install over it. There
+is no other copy: without it the next version cannot be an update.
 
 ## How it works
 
-Every 5 s it asks `GET <address>?since=<last id>` and gets:
+**The loop.** `POST /api/phone/exchange` every `every` seconds (the server says how often), with the last id that it
+dealt with (`since`), what was done with the earlier messages (`r`) and how the phone is (`st`). Times are the
+server's: the phone works them out from `now` and its own time since boot, so its clock can be wrong. A call that
+fails is tried again at the next turn with the same `since` and the same reports. 401: this phone is out, it stops
+and erases its key. 410: the race is over, it stops. 400: the server will never take those reports, they are dropped.
 
-```json
-{ "now": 1797411901000, "every": 300000, "last": 5991372, "next": 1797411900000,
-  "messages": [{ "id": 5991372, "made": 1797411600000, "expires": 1797411720000, "text": "…" }] }
-```
+**The queue** is all in `RaceRules`, the same in both languages. The voice asks it for the next thing each time it is
+free, so whether something is still worth saying is decided at its turn and not when it arrives. In short: the
+copilot's messages first, then who waits by the road, then the automatic ones; an automatic one takes the place of an
+earlier one of its kind; `expires` and `valid` drop what is late; the copilot's own say «Hace N minutos» when they are; «Silenciar» and
+the phone's own speaker are silence, not delay; three minutes without an answer are said once per cut. The cases say the rest.
 
-Times are the server's, in milliseconds. Without `since` there are no messages, only the id to start
-from. The phone works out the server's time from `now` and its own time since boot, so its clock can be
-wrong or change. The last id is saved before speaking: after a crash a message may be lost, but it is
-never said twice.
+**Nothing is said twice, and nothing is lost quietly.** The queue, `since` and the reports are saved after each
+change and before the voice gets anything. If the phone kills the app in the middle of a message, that one is told
+as failed (nobody knows how much was heard) and the ones waiting are said when it comes back, if they are still in time.
 
-**Android.** Foreground service of type `mediaPlayback`. It has no daily limit (`dataSync` is cut at
-six hours), and it is the one that the rules of Android 17 for [background audio][bg] ask for. The
-music goes down with `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, like a navigator. A foreground service does
-not keep the processor awake: Android's guide says to [take a wake lock][awake] if that would spoil the
-work. Here it is a switch on the screen, off by default and written in the log, so that the test says
-whether it is needed.
+**Where the key is.** Android: encrypted with a key of the Android Keystore. iPhone: in the Keychain, only for this
+phone. It is given to the native half once and never comes back to JavaScript, nor goes into the log. «Desenlazar»
+moves it to a list of keys still to be taken out (`DELETE /api/phone/pair`), kept in the same place and tried again
+while the app is open and each time it opens, until the server says 200.
 
-**iPhone.** Rough background location plus `CLBackgroundActivitySession`, with an audio session that is
-active only while a message sounds.
+**Android.** Foreground service of type `mediaPlayback`. It has no daily limit (`dataSync` is cut at six hours),
+and it is the one that the rules of Android 17 for [background audio][bg] ask for. The music goes down with
+`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, like a navigator. A foreground service does not keep the processor awake: Android's
+guide says to [take a wake lock][awake] if that would spoil the work. It is a switch in «Detalles», off by default
+and written in the log, until the street test says whether it is needed.
 
-The voice can sound in three ways, so that one build serves the street test if the first one fails with
-the screen locked. The screen shows a switch «Voz: A / B / C» on the iPhone only. It is saved like
-`keepAwake`, goes to `start`, and is used by «Probar la voz» too, which is off on the iPhone during a
-test because it would take the audio session from the test's voice:
+**iPhone.** iOS stops an app that is not on the screen unless it gets its location, so it asks for a rough one and only
+counts the fixes: where the phone is is never kept nor sent. If iOS closes the app there is no way back by itself: when it is opened
+it goes on with the race.
 
-- **A.** `AVSpeechSynthesizer` speaks by itself with the es-ES voice, on the app's own session.
-- **B.** The same synthesiser renders to buffers (`write(_:toBufferCallback:)`), and `AVAudioEngine` plays
-  them as ordinary audio. Each buffer is copied as 32-bit float at the synthesiser's own rate, the player
-  is connected with that format, and the mixer resamples. The empty buffer ends the utterance. `say` is
-  written when the first buffer starts to play and `said` when the last one has been played, so lateness
-  compares with A. A message that has not ended 10 s after the end of its sound is given up
-  (`sayfail`, `no end`), so that a stuck one does not silence the rest of the test.
-- **C.** B, plus a silent loop on a session that mixes and lowers nothing (`.mixWithOthers`), started at
-  «Empezar» and kept between messages. For each run of messages the session is let go, set to
-  `.duckOthers` and activated again; afterwards it goes back to mixing and the loop. After a call ends or
-  the output changes the loop is put back. That is the only thing that A and B do not do.
+The voice can sound in three ways, chosen in «Detalles» (A until the street test decides). Each line of the log
+that the voice writes says which:
 
-The queue is the same in the three: one at a time, an expired message dropped at its turn, `since`
-saved before speaking. Android has one way and logs it as `A`, and the switch is not shown there.
+- **A.** `AVSpeechSynthesizer` speaks by itself with the es-ES voice, on the app's own session, active only
+  while a message sounds.
+- **B.** The same synthesiser renders to buffers (`write(_:toBufferCallback:)`), and `AVAudioEngine` plays them as
+  ordinary audio. `say` is written when the first buffer starts to play and `said` when the last one has been played,
+  so lateness compares with A. A message that has not ended 10 s after the end of its sound is given up.
+- **C.** B, plus a silent loop on a session that mixes and lowers nothing (`.mixWithOthers`), started at «Empezar» and kept
+  between messages. For each run of messages the session is let go, set to `.duckOthers` and activated again.
 
-**The log.** One JSON object per line in the app's private folder, each written in one go, so a crash
-does not take it. `t` is the phone's clock, `m` the time since boot, `s` the server's time.
+## The log
+
+One JSON object per line in the app's private folder (the last three races), each written in one go, so a crash does not
+take it. It leaves the phone only with «Compartir el informe». `t` is the phone's clock, `m` the time since
+boot, `s` the server's time. It carries no words of any message, no key and no address.
 
 | `e` | What |
 |---|---|
-| `start`, `restart`, `stop`, `found dead`, `destroyed` | The test. `variant` is the way of speaking (A, B, C). `restart` is Android bringing the service back; `exit` is why it had ended |
-| `phone`, `voice` | What it runs on, and with which voice. `voice` carries `variant` too |
-| `base` | First answer: from here on, when each message has to be made |
-| `req` | A request: `ok`, `ms`, and `why` when it fails |
-| `msg`, `say`, `said`, `sayfail`, `drop` | A message: arrived, starts to sound, finished, failed, expired. All but `msg` carry `variant`. On the iPhone in B and C, `say` carries `format`, what the synthesiser gave (`22050 Hz 1 ch int16 interleaved`), and `sayfail` says `nothing rendered`, `no end`, `audio stopped` (the player was stopped before the end), `format changed`, `engine not started` or `not converted`, with `scheduled`, `played`, `rendered` and `ms` to tell how far it got |
-| `asleep` | The app did nothing for more than 15 s; `cpu` is how much of it the processor was suspended |
-| `gap` | More than 15 s between two answers |
-| `bat` | Every minute. `slept` is how long the processor has been suspended since boot |
-| `screen`, `app`, `doze`, `saver`, `net`, `audio` | What the phone does. In B and C `audio` also says `engine stopped`, and in C `silence playing`, `silence not playing` or `silence not deactivated` |
+| `start`, `restart`, `stop`, `found dead`, `destroyed`, `cut` | The race. `restart` is going on after the app was closed; `exit` is why it had ended. `cut`: Android did not let the service come back |
+| `phone`, `voice` | What it runs on, and with which voice |
+| `base` | First answer: only messages after `last` are said |
+| `req` | A call: `ok`, `ms`, and `why` when it fails |
+| `msg`, `say`, `said`, `sayfail` | A message: arrived, starts to sound, finished, failed. `what` tells a repeat and the phone's own phrases apart. On the iPhone in B and C, `say` carries `format`, and `sayfail` how far it got |
+| `done` | What the server is told of a message: 1 said, 2 dropped, 3 the voice failed, 4 in silence; and `lag` |
+| `tap` | «Repetir» and «Silenciar» |
+| `asleep`, `gap` | The app did nothing, or got no answer, for 10 s more than the pause between calls. `cpu` is how much of it the processor was suspended |
+| `bat` | Every minute. `slept` is how long the processor has been suspended since boot; `fixes`, how many locations came |
+| `screen`, `app`, `doze`, `saver`, `net`, `audio`, `awake`, `location` | What the phone does |
 
-The report says which variant it measured («Variante de voz»), from `start` or else from the voice's
-lines; a log from before the variants says «—».
-
-What the log cannot know is whether a person heard it. `say` comes from the voice engine, and Android
-17 can silence an app without telling it. That is why each message carries its number and its hour.
-
-## The outdoor test needs the address on the internet
-
-Not done: it needs the owner's permission. `answer(now, since, times)` in the test server keeps no
-state, so any host that runs a function per request is enough: a small separate project (not the web of
-this repo), one route that returns `answer(Date.now(), sinceOf(request.url), …)`, and `https`. There is
-nothing private in it. It would take about 3,600 requests per phone in a test of five hours. Delete it
-afterwards. The app needs no change: the address is typed on its screen.
+What the log cannot know is whether a person heard it: `say` comes from the voice engine, and Android 17 can silence
+an app without telling it.
 
 [bg]: https://developer.android.com/about/versions/17/changes/bg-audio
 [awake]: https://developer.android.com/develop/background-work/background-tasks/awake

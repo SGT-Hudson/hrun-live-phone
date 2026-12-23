@@ -1,52 +1,89 @@
-// NOT COMPILED FOR IPHONE. There is no Mac here: written against Apple's documentation and only checked
-// with the Swift compiler for Linux, with hand-made stand-ins for Apple's frameworks. It has never run.
-//
-// The voice variant (22-12-2026) was added here without compiling this file again, only parsing it
-// (`swiftc -parse`): Speaker.swift and RaceStore.swift go through `ios-tests/check-speaker.sh`.
-
 import ExpoModulesCore
 import UIKit
 
-/// What the screen can ask of the native half. The same functions exist in Kotlin.
+/// What the screens can ask of the native half. The same functions exist in Kotlin. Its work is done on the main thread.
 public class RaceModule: Module {
-  private var trial: Speaker?
+  private static let trialText = "Kilómetro 1. Vas según el plan."
+  /// In the middle of a call the voice would wait for its end.
+  private static let trialS = 20.0
+
+  private var trial: Trial?
 
   public func definition() -> ModuleDefinition {
     Name("Race")
 
-    // `keepAwake` is only for Android: here it is the location that keeps the app running.
-    Function("start") { (address: String, _: Bool, variant: String) in
-      let variant = VoiceVariant(rawValue: variant) ?? .a
-      DispatchQueue.main.async { RaceRunner.shared.start(address: address, variant: variant) }
-    }
+    // MARK: The link
 
-    Function("stop") {
-      DispatchQueue.main.async { RaceRunner.shared.stop() }
-    }
+    AsyncFunction("link") { (address: String, key: String, session: String, code: String) in
+      guard !self.isRacing else { return }
+      RaceStore().link(address: address, key: key, session: session, code: code)
+      RaceStatus.shared.change {
+        $0.answers = nil
+        $0.answeredAt = nil
+        $0.trial = nil
+      }
+    }.runOnQueue(.main)
 
-    Function("testVoice") { (variant: String) in
-      let variant = VoiceVariant(rawValue: variant) ?? .a
-      DispatchQueue.main.async { self.testVoice(variant) }
-    }
+    AsyncFunction("unlink") {
+      if !self.isRacing { Linked.shared.unlink() }
+    }.runOnQueue(.main)
+
+    AsyncFunction("ask") { Linked.shared.ask() }.runOnQueue(.main)
+
+    // MARK: The race
+
+    AsyncFunction("start") {
+      self.endTrial()
+      RaceRunner.shared.start()
+    }.runOnQueue(.main)
+
+    AsyncFunction("stop") { RaceRunner.shared.stop() }.runOnQueue(.main)
+
+    AsyncFunction("repeatLast") { RaceRunner.shared.repeatLast() }.runOnQueue(.main)
+
+    AsyncFunction("mute") { (minutes: Int) in RaceRunner.shared.mute(minutes: minutes) }.runOnQueue(.main)
+
+    AsyncFunction("testVoice") {
+      if !self.isRacing { self.testVoice() }
+    }.runOnQueue(.main)
+
+    // MARK: What is seen
 
     Function("status") { () -> [String: Any?] in
       let store = RaceStore()
-      let fields = RaceStatus.shared.all()
-      let running = fields["running"] as? Bool ?? false
+      let now = BootClock.elapsed()
+      let fields = RaceStatus.shared.read()
+      let last: [String: Any]? = fields.last.map { ["text": $0.text, "at": $0.at] }
       return [
-        "running": running,
-        "cut": store.running && !running,
+        "session": store.session,
+        "code": store.code,
+        "ended": store.ended,
+        "running": store.running,
+        "silentMs": fields.silentFrom.map { now - $0 },
+        "answeredAgoMs": fields.answeredAt.map { now - $0 },
+        "answers": fields.answers,
+        "last": last,
+        "mutedMs": max(0, fields.mutedUntil - now),
+        "battery": fields.battery,
         "hasLog": store.logFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false,
-        "address": store.address,
-        "keepAwake": false,
         "variant": store.variant.rawValue,
-        "answer": fields["answer"],
-        "answeredAgoMs": (fields["answeredAt"] as? Int).map { BootClock.elapsed() - $0 },
-        "text": fields["text"],
-        "textState": fields["textState"],
-        "lateMs": fields["lateMs"],
-        "voice": fields["voice"],
-        "battery": fields["battery"] ?? 0,
+        "keepAwake": false,
+        "version": Phone.version,
+      ]
+    }
+
+    Function("checks") { () -> [String: Any?] in
+      let fields = RaceStatus.shared.read()
+      return [
+        "output": Phone.output,
+        "outputName": Phone.outputName,
+        "music": Phone.isMusicPlaying,
+        "volume": fields.volume,
+        "saver": Phone.isSaving,
+        "plugged": fields.plugged,
+        "trial": fields.trial,
+        "location": fields.location,
+        "notices": nil,
         "exempt": nil,
       ]
     }
@@ -56,28 +93,89 @@ public class RaceModule: Module {
       return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
     }
 
-    // Also when the app is opened from nothing, which is how it comes back after iOS has closed it.
+    // MARK: The settings
+
+    AsyncFunction("setVariant") { (variant: String) in
+      guard let variant = VoiceVariant(rawValue: variant) else { return }
+      RaceStore().variant = variant
+      RaceRunner.shared.changeVoice()
+    }.runOnQueue(.main)
+
+    // These two are only for Android: here it is the location that keeps the app running.
+    AsyncFunction("setKeepAwake") { (_: Bool) in }
+
+    AsyncFunction("askForExemption") {}
+
+    AsyncFunction("askForLocation") { RaceRunner.shared.askForLocation() }.runOnQueue(.main)
+
+    // MARK: The app itself
+
+    OnCreate {
+      DispatchQueue.main.async {
+        RaceRunner.shared.goOn()
+        Linked.shared.leave()
+      }
+    }
+
     OnAppBecomesActive {
-      DispatchQueue.main.async { RaceRunner.shared.noteIfDead() }
+      DispatchQueue.main.async { RaceRunner.shared.goOn() }
     }
   }
 
-  private func testVoice(_ variant: VoiceVariant) {
-    trial?.close()
-    weak var made: Speaker?
-    let speaker = Speaker(variant: variant, isExpired: { _ in false }) { [weak self] event, _, fields in
-      if event == "voice" || event == "sayfail" { RaceStatus.shared.setVoice(fields) }
-      guard event == "said" || event == "sayfail" else { return }
-      // Closed when it is over, or C would go on with its silence. Only this one: an earlier trial
-      // that is being closed says `sayfail` too.
-      DispatchQueue.main.async {
-        guard let self, let made, self.trial === made else { return }
-        made.close()
-        self.trial = nil
-      }
+  private var isRacing: Bool { RaceStatus.shared.read().racing }
+
+  /// «Probar la voz»: one sentence, over the music, and the audio is let go.
+  private func testVoice() {
+    endTrial()
+    RaceStatus.shared.change { $0.trial = "speaking" }
+    let trial = Trial(Self.trialText) { [weak self] how in
+      RaceStatus.shared.change { $0.trial = how }
+      // Later: the voice is still telling it.
+      DispatchQueue.main.async { self?.endTrial() }
     }
-    made = speaker
-    trial = speaker
-    speaker.say(Message(id: 0, made: 0, expires: 0, text: "Esto es una prueba de voz. La música tiene que bajar y volver a subir."))
+    self.trial = trial
+    trial.speaker = Speaker(variant: RaceStore().variant, script: trial) { event, _, fields in
+      if event == "say" { RaceStatus.shared.change { $0.volume = fields["vol"] as? Int } }
+    }
+    trial.speaker?.wake()
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.trialS) { [weak trial] in trial?.failed() }
+  }
+
+  private func endTrial() {
+    trial?.speaker?.close()
+    trial = nil
+    RaceStatus.shared.change { if $0.trial == "speaking" { $0.trial = nil } }
+  }
+}
+
+private final class Trial: Script {
+  var speaker: Speaker?
+  private let text: String
+  private var given = false
+  private var over = false
+  private let then: (String) -> Void
+
+  init(_ text: String, then: @escaping (String) -> Void) {
+    self.text = text
+    self.then = then
+  }
+
+  func ready() -> Bool { !given }
+
+  func next() -> Speech? {
+    given = true
+    return Speech(what: .message, text: text, message: nil)
+  }
+
+  func began() {}
+
+  func ended() { finish("said") }
+
+  func failed() { finish("failed") }
+
+  private func finish(_ how: String) {
+    guard !over else { return }
+    over = true
+    then(how)
   }
 }

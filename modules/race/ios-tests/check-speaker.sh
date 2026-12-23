@@ -12,6 +12,6 @@ swiftc -swift-version 5 -parse-as-library -emit-library -static -emit-module -mo
   ios-tests/stand-ins/AVFoundation.swift
 # The app's pod is Swift 5 (Race.podspec), so these are too.
 swiftc -swift-version 5 -I "$out" -L "$out" -lAVFoundation \
-  ios/Speaker.swift ios/RaceRules.swift ios/RaceStore.swift ios-tests/speaker/main.swift \
+  ios/Speaker.swift ios/RaceRules.swift ios-tests/speaker/main.swift \
   -o "$out/speaker"
 "$out/speaker"

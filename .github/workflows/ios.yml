@@ -1,5 +1,5 @@
-# The iOS build of the mirror repo (see tools/mirror.sh). Generated from hrun-live's
-# .github/workflows/phone-ios.yml with the paths moved to the repo root: edit both together.
+# The iOS build of the public mirror (see tools/mirror.sh), which copies this file to its .github/workflows/.
+# It is only kept here: hrun-live's own Actions are blocked by billing.
 name: iOS (unsigned)
 
 on:
@@ -70,30 +70,45 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$RUNNER_TEMP"/build/Build/Products/Release-iphoneos/*.app "$RUNNER_TEMP/ipa/Payload/"
-          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/phone-test-unsigned.ipa" Payload
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/hrun-live-voz-sin-firmar.ipa" Payload
 
       - name: Check the built app
         run: |
           APP=$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)
           P="$APP/Info.plist"
           pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$P" 2>&1; }
-          echo "CFBundleIdentifier: $(pb CFBundleIdentifier)"
-          echo "MinimumOSVersion: $(pb MinimumOSVersion)"
-          echo "UIBackgroundModes:"; pb UIBackgroundModes
-          echo "NSLocationWhenInUseUsageDescription: $(pb NSLocationWhenInUseUsageDescription)"
-          echo "NSLocalNetworkUsageDescription: $(pb NSLocalNetworkUsageDescription)"
+          failed=0
+          want() { # name, what it is, what it has to be
+            if [ "$2" = "$3" ]; then echo "ok    $1: $2"; else echo "WRONG $1: $2 (expected: $3)"; failed=1; fi
+          }
+          has() { # name, where, what has to be in it
+            if grep -qF -- "$3" <<< "$2"; then echo "ok    $1: $3"; else echo "WRONG $1: no $3 in: $2"; failed=1; fi
+          }
+          want "bundle id" "$(pb CFBundleIdentifier)" app.hudsn.live.voz7k
+          want "name" "$(pb CFBundleDisplayName)" "HRun Live"
+          has "URL scheme" "$(pb CFBundleURLTypes)" hrunlive
+          has "background mode" "$(pb UIBackgroundModes)" location
+          has "background mode" "$(pb UIBackgroundModes)" audio
+          want "location text" "$(pb NSLocationWhenInUseUsageDescription)" "Solo para que la app siga despierta con la pantalla bloqueada. No se envía ni se guarda."
+          want "encryption" "$(pb ITSAppUsesNonExemptEncryption)" false
+          # Nothing else is asked for, and plain http is for test builds.
+          for key in NSLocationAlwaysAndWhenInUseUsageDescription NSLocationAlwaysUsageDescription NSMicrophoneUsageDescription NSCameraUsageDescription NSUserTrackingUsageDescription NSLocalNetworkUsageDescription; do
+            has "not asked for" "$(pb $key)" "Does Not Exist"
+          done
+          want "plain http to anywhere" "$(pb NSAppTransportSecurity:NSAllowsArbitraryLoads | grep -c true || true)" 0
+          want "the server" "$(/usr/bin/python3 -c 'import glob,json,sys; print(json.load(open(glob.glob(sys.argv[1] + "/EXConstants.bundle/app.config")[0]))["extra"]["liveUrl"])' "$APP")" https://live.hudsn.app
+          echo "minimum iOS: $(pb MinimumOSVersion), fonts: $(ls "$APP" | grep -c 'Rubik.*ttf')"
           BIN="$APP/$(pb CFBundleExecutable)"
           lipo -info "$BIN"
-          echo "--- native module symbols"
-          nm "$BIN" 2>/dev/null | grep -E 'RaceModule|RaceRunner|RaceStore|RaceRules|Speaker' | head -10 || true
-          strings "$BIN" | grep -E 'RaceModule|RaceRunner' | head -5 || true
-          ls -l "$GITHUB_WORKSPACE/phone-test-unsigned.ipa"
+          has "native module" "$(nm "$BIN" 2>/dev/null | grep -oE 'RaceModule|RaceRunner' | sort -u | tr '\n' ' '; strings "$BIN" | grep -oE 'RaceModule|RaceRunner' | sort -u | tr '\n' ' ')" RaceModule
+          ls -l "$GITHUB_WORKSPACE/hrun-live-voz-sin-firmar.ipa"
+          exit $failed
 
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: phone-ios
           path: |
-            ${{ github.workspace }}/phone-test-unsigned.ipa
+            ${{ github.workspace }}/hrun-live-voz-sin-firmar.ipa
             ${{ runner.temp }}/xcodebuild.log
           retention-days: 7

@@ -1,6 +1,3 @@
-// NOT COMPILED FOR IPHONE. There is no Mac here: written against Apple's documentation and only checked
-// with the Swift compiler for Linux, with hand-made stand-ins for Apple's frameworks. It has never run.
-
 import Foundation
 
 /// Times since boot, in milliseconds. Nobody can change them.
@@ -12,7 +9,7 @@ enum BootClock {
   static func asleep() -> Int { elapsed() - Int(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1_000_000) }
 }
 
-/// The log of a test: one JSON object per line, with the same names as `RaceLog.kt`. Only used from
+/// The log of a race: one JSON object per line, with the same names as `RaceLog.kt`. Only used from
 /// the main thread. Each line goes to the system in one write, so it outlives a crash of the app.
 final class RaceLog {
   private let handle: FileHandle

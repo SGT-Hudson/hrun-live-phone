@@ -2,7 +2,6 @@ package app.hudsn.live.race
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
@@ -11,32 +10,53 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
+/** What the voice asks for each time it is free, and what it tells back. Called on the main thread. */
+interface Script {
+  fun ready(): Boolean
+
+  fun next(): Speech?
+
+  fun began()
+
+  fun ended()
+
+  fun failed()
+}
+
 /**
- * Says messages aloud one at a time with the phone's Spanish voice, and lowers the music while it
- * speaks. Everything happens on the main thread, so a request that hangs never holds the music down.
+ * Says what its [script] gives it, one thing at a time, with the phone's Spanish voice, and lowers the
+ * music while it speaks. Which thing, and whether it is still worth saying, is the script's business.
+ * Everything happens on the main thread, so a request that hangs never holds the music down.
  *
- * [report] gets each thing that happens, to be logged: `voice`, `say`, `said`, `sayfail` and `drop`.
+ * [report] gets what happens, to be logged: `voice`, `say`, `said`, `sayfail` and `audio`.
  */
 class Speaker(
   context: Context,
-  private val isExpired: (Message) -> Boolean,
-  private val report: (event: String, message: Message?, fields: Array<out Pair<String, Any?>>) -> Unit,
+  private val script: Script,
+  private val report: (event: String, speech: Speech?, fields: Array<out Pair<String, Any?>>) -> Unit,
 ) {
   private enum class Engine { STARTING, READY, BROKEN }
 
   private val context = context.applicationContext
+  private val phone = Phone(context)
   private val main = Handler(Looper.getMainLooper())
   private val audio = this.context.getSystemService(AudioManager::class.java)
-  private val queue = ArrayDeque<Message>()
 
   private var tts: TextToSpeech? = null
   private var engine = Engine.BROKEN
-  private var current: Message? = null
-  private var attempts = 0
+  private var current: Speech? = null
+
+  /** Each time that something is said has its own number: a repeat carries the same message. */
+  private var turn = 0
   private var started = false
-  private var music = false
   private var focus = false
+  private var held = false
   private var closed = false
+
+  /** Whether other music sounds. While the voice itself does, what was true before it. */
+  var music = false
+    get() = if (current == null) phone.isMusicPlaying else field
+    private set
 
   // Like a navigator: the system lowers the player by itself and puts it back afterwards.
   private val attributes = AudioAttributes.Builder()
@@ -47,47 +67,79 @@ class Speaker(
     .setAudioAttributes(attributes)
     .build()
 
-  private val retry = Runnable { next() }
+  private val retry = Runnable { wake() }
   private val giveUp = Runnable { fail("no answer from the voice", reconnect = true) }
+  private val giveUpEngine = Runnable { if (engine == Engine.STARTING) broken("the engine does not answer") }
 
   init {
-    main.post { connect() }
+    main.post(::connect)
   }
 
-  fun say(message: Message) {
-    main.post {
-      queue.add(message)
-      next()
+  /** There may be something to say. Called on the main thread, as often as wanted. */
+  fun wake() {
+    if (closed || current != null) return
+    if (!script.ready()) return releaseFocus()
+    // It would sound over the call. What waits goes on waiting, and expires in its time.
+    if (phone.isInCall) {
+      if (!held) report("audio", null, arrayOf("why" to "in a call"))
+      held = true
+      return later(CALL_MS)
+    }
+    held = false
+    if (engine == Engine.BROKEN) connect()
+    if (engine != Engine.READY) return
+
+    val otherMusic = phone.isMusicPlaying
+    val speech = script.next() ?: return releaseFocus()
+    current = speech
+    music = otherMusic
+    started = false
+    turn++
+    if (!focus) focus = audio.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    main.postDelayed(giveUp, SILENT_ENGINE_MS)
+    if (tts?.speak(speech.text, TextToSpeech.QUEUE_FLUSH, null, turn.toString()) != TextToSpeech.SUCCESS) {
+      fail("the engine is gone", reconnect = true)
     }
   }
 
   fun close() {
-    main.post {
-      closed = true
-      main.removeCallbacks(retry)
-      main.removeCallbacks(giveUp)
-      tts?.shutdown()
-      releaseFocus()
-    }
+    closed = true
+    main.removeCallbacks(retry)
+    main.removeCallbacks(giveUp)
+    main.removeCallbacks(giveUpEngine)
+    tts?.shutdown()
+    tts = null
+    releaseFocus()
+  }
+
+  private fun later(ms: Long) {
+    main.removeCallbacks(retry)
+    main.postDelayed(retry, ms)
   }
 
   private fun connect() {
     if (closed) return
     engine = Engine.STARTING
     tts?.shutdown()
+    main.removeCallbacks(giveUpEngine)
+    main.postDelayed(giveUpEngine, SILENT_ENGINE_MS)
     // Posted, because a missing engine answers before the constructor has returned.
-    tts = TextToSpeech(context) { status -> main.post { onConnected(status) } }
+    var made: TextToSpeech? = null
+    made = TextToSpeech(context) { status -> main.post { if (made === tts) onConnected(status) } }
+    tts = made
+  }
+
+  private fun broken(why: String) {
+    engine = Engine.BROKEN
+    report("voice", null, arrayOf("ok" to false, "why" to why))
+    later(RETRY_MS)
   }
 
   private fun onConnected(status: Int) {
     val tts = tts ?: return
     if (closed || engine != Engine.STARTING) return
-    if (status != TextToSpeech.SUCCESS) {
-      engine = Engine.BROKEN
-      report("voice", null, arrayOf("ok" to false, "why" to "the engine does not start"))
-      if (queue.isNotEmpty()) main.postDelayed(retry, RETRY_MS)
-      return
-    }
+    main.removeCallbacks(giveUpEngine)
+    if (status != TextToSpeech.SUCCESS) return broken("the engine does not start")
     tts.setAudioAttributes(attributes)
     tts.setOnUtteranceProgressListener(listener)
     val language = listOf("es-ES", "es").firstOrNull {
@@ -106,7 +158,7 @@ class Speaker(
         "net" to tts.voice?.isNetworkConnectionRequired,
       ),
     )
-    next()
+    wake()
   }
 
   /** A voice that needs the network would fail exactly where the coverage does. */
@@ -119,47 +171,20 @@ class Speaker(
     (offline.firstOrNull { it.locale.country == "ES" } ?: offline.firstOrNull())?.let { tts.voice = it }
   }
 
-  private fun next() {
-    if (closed || current != null) return
-    while (queue.firstOrNull()?.let(isExpired) == true) {
-      report("drop", queue.removeFirst(), arrayOf("why" to "expired"))
-      attempts = 0
-    }
-    if (queue.isEmpty()) return releaseFocus()
-    if (engine == Engine.BROKEN) connect()
-    if (engine != Engine.READY) return
-
-    val message = queue.removeFirst()
-    current = message
-    started = false
-    attempts++
-    // Asked before taking the focus: afterwards the answer would include our own voice.
-    if (!focus) {
-      music = audio.isMusicActive
-      focus = audio.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-    main.postDelayed(giveUp, SILENT_ENGINE_MS)
-    if (tts?.speak(message.text, TextToSpeech.QUEUE_FLUSH, null, message.id.toString()) != TextToSpeech.SUCCESS) {
-      fail("the engine is gone", reconnect = true)
-    }
-  }
-
   private val listener = object : UtteranceProgressListener() {
-    override fun onStart(id: String) = on(id) { message ->
+    override fun onStart(id: String) = on(id) { speech ->
       started = true
       main.removeCallbacks(giveUp)
       main.postDelayed(giveUp, SILENT_ENGINE_MS)
-      report(
-        "say",
-        message,
-        arrayOf("music" to music, "focus" to focus, "vol" to volume(), "out" to output()),
-      )
+      script.began()
+      report("say", speech, arrayOf("music" to music, "focus" to focus, "vol" to phone.volume, "out" to phone.output().kind))
     }
 
-    override fun onDone(id: String) = on(id) { message ->
-      report("said", message, emptyArray())
-      attempts = 0
+    override fun onDone(id: String) = on(id) { speech ->
+      script.ended()
+      report("said", speech, emptyArray())
       finish()
+      wake()
     }
 
     @Deprecated("Deprecated in Java")
@@ -169,26 +194,26 @@ class Speaker(
 
     override fun onStop(id: String, interrupted: Boolean) = on(id) { fail("stopped", reconnect = false) }
 
-    /** The engine calls from its own threads, and may still speak of a message that was given up. */
-    private fun on(id: String, then: (Message) -> Unit) {
-      main.post { current?.takeIf { !closed && it.id.toString() == id }?.let(then) }
+    /** The engine calls from its own threads, and may still speak of something that was given up. */
+    private fun on(id: String, then: (Speech) -> Unit) {
+      main.post { current?.takeIf { !closed && turn.toString() == id }?.let(then) }
     }
   }
 
-  /** Tries again, unless something of the message may already have been heard. */
+  /** The script decides whether it is worth another try, which is not made at once: the engine may be coming back. */
   private fun fail(why: String, reconnect: Boolean) {
-    val message = current ?: return
-    val again = !started && attempts < MOST_ATTEMPTS
-    report("sayfail", message, arrayOf("why" to why, "again" to again))
-    if (again) queue.addFirst(message) else attempts = 0
+    val speech = current ?: return
+    script.failed()
+    report("sayfail", speech, arrayOf("why" to why, "started" to started))
     if (reconnect) engine = Engine.BROKEN
     finish()
+    releaseFocus()
+    later(AGAIN_MS)
   }
 
   private fun finish() {
     main.removeCallbacks(giveUp)
     current = null
-    next()
   }
 
   private fun releaseFocus() {
@@ -196,30 +221,10 @@ class Speaker(
     focus = false
   }
 
-  private fun volume(): Int =
-    100 * audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-
-  private fun output(): String {
-    val types = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
-    return when {
-      types.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it == TYPE_BLE_HEADSET } -> "bluetooth"
-      types.any { it in WIRED } -> "wire"
-      else -> "speaker"
-    }
-  }
-
   private companion object {
     const val SILENT_ENGINE_MS = 30_000L
     const val RETRY_MS = 5_000L
-    const val MOST_ATTEMPTS = 3
-
-    /** `AudioDeviceInfo.TYPE_BLE_HEADSET`, which only has a name since Android 12. */
-    const val TYPE_BLE_HEADSET = 26
-
-    val WIRED = setOf(
-      AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-      AudioDeviceInfo.TYPE_WIRED_HEADSET,
-      AudioDeviceInfo.TYPE_USB_HEADSET,
-    )
+    const val AGAIN_MS = 1_000L
+    const val CALL_MS = 3_000L
   }
 }

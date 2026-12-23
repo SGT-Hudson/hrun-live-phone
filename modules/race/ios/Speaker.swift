@@ -1,15 +1,16 @@
-// NOT COMPILED FOR IPHONE. There is no Mac here: written against Apple's documentation and only checked
-// with the Swift compiler for Linux, with hand-made stand-ins for Apple's frameworks. It has never run.
-//
-// Variants B and C (22-12-2026) were checked the same way: `ios-tests/check-speaker.sh` compiles this
-// file against `ios-tests/stand-ins/AVFoundation.swift`, whose declarations are copied from Apple's
-// pages and whose behaviour is only what those pages say, and runs it through `ios-tests/speaker/`.
-// That proves the bookkeeping, not that iOS behaves like the stand-ins.
-
 import AVFoundation
 
-/// How the voice is made to sound. The screen chooses one for a whole test and every line the voice
-/// writes says which, so that one build can try the three with the screen locked.
+/// What the voice asks for each time it is free, and what it tells back. Called on the main thread.
+protocol Script: AnyObject {
+  func ready() -> Bool
+  func next() -> Speech?
+  func began()
+  func ended()
+  func failed()
+}
+
+/// How the voice is made to sound. «Detalles» chooses one and every line the voice writes says which, so
+/// that one build can try the three with the screen locked.
 enum VoiceVariant: String {
   /// The synthesiser speaks by itself, through the app's own audio session.
   case a = "A"
@@ -17,52 +18,70 @@ enum VoiceVariant: String {
   /// `AVAudioEngine` plays them, as any other audio.
   case b = "B"
   /// B, and between messages a silent loop that mixes with the music and keeps the session active for
-  /// the whole test.
+  /// the whole race.
   case c = "C"
 }
 
-/// Says messages aloud one at a time with the Spanish voice of the iPhone, and lowers the music while
-/// it speaks. Only used from the main thread.
+/// Says what its script gives it, one thing at a time, with the Spanish voice of the iPhone, and lowers the
+/// music while it speaks. Which thing, and whether it is still worth saying, is the script's business.
+/// Only used from the main thread.
 ///
 /// The session follows what Apple says for apps that speak now and then over other people's music
 /// (`duckOthers` and `interruptSpokenAudioAndMixWithOthers`): active only while a message sounds,
 /// because the music stays low for as long as it is active. In C it is active between messages too,
 /// but mixing, without lowering anything.
 ///
-/// The variant only changes how the sound is made. The queue (one at a time, an expired message
-/// dropped at its turn) and the session's rules are the same for the three.
+/// The variant only changes how the sound is made. The rest is the same for the three.
+/// `ios-tests/check-speaker.sh` runs this file on Linux against stand-ins for Apple's frameworks: that
+/// proves the bookkeeping, not that iOS behaves like them.
+///
+/// `report` gets what happens, to be logged: `voice`, `say`, `said`, `sayfail` and `audio`.
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
-  typealias Report = (_ event: String, _ message: Message?, _ fields: [String: Any?]) -> Void
+  typealias Report = (_ event: String, _ speech: Speech?, _ fields: [String: Any?]) -> Void
 
   /// B and C: a message that has not ended this long after the end of the sound it has been given is
-  /// abandoned, so that one stuck message does not silence the rest of the test.
+  /// abandoned, so that one stuck message does not silence the rest of the race.
   private static let marginS = 10.0
+  /// A: one that does not start, or does not end once started, in this long.
+  private static let silentVoiceS = 30.0
+  /// Not at once: the audio may be coming back.
+  private static let againS = 1.0
+  /// In a call, or something like it. When it ends iOS says so, but not always.
+  private static let callS = 15.0
 
   let variant: VoiceVariant
   private let synthesizer = AVSpeechSynthesizer()
-  private let voice = AVSpeechSynthesisVoice(language: "es-ES")
+  private let voice = Speaker.spanish()
   private let session = AVAudioSession.sharedInstance()
-  private let isExpired: (Message) -> Bool
+  private weak var script: Script?
   private let report: Report
   /// B and C.
   private let engine: Engine?
 
-  private var queue: [Message] = []
-  private var current: Message?
-  private var music = false
+  private var current: Speech?
+  /// A: what is being said. A late word about an earlier one is not about it.
+  private var utterance: AVSpeechUtterance?
+  private var begun = false
+  private var alarm = 0
+  private var musicBefore = false
   private var active = false
   private var closed = false
+  /// Something with more right to the audio, a call, has it. What waits goes on waiting, and expires in its time.
+  private var held = false
+  private var retry: DispatchWorkItem?
   /// B and C: the message whose sound is being made, which tells its callbacks from a former one's.
   private var rendering: Rendering?
   /// C: the silent loop is playing, on a session that mixes.
   private var warm = false
+  /// C: that the loop does not play is written once, and not each time that it is tried.
+  private var toldCold = false
   private var observers: [NSObjectProtocol] = []
 
-  init(variant: VoiceVariant, isExpired: @escaping (Message) -> Bool, report: @escaping Report) {
+  init(variant: VoiceVariant, script: Script, report: @escaping Report) {
     self.variant = variant
-    self.isExpired = isExpired
-    self.report = { event, message, fields in
-      report(event, message, fields.merging(["variant": variant.rawValue]) { own, _ in own })
+    self.script = script
+    self.report = { event, speech, fields in
+      report(event, speech, fields.merging(["variant": variant.rawValue]) { own, _ in own })
     }
     engine = variant == .a ? nil : Engine(silence: variant == .c)
     super.init()
@@ -72,63 +91,118 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     // would start the next message while this one still sounds.
     if variant == .a { synthesizer.delegate = self }
     self.report("voice", nil, ["ok": voice != nil, "name": voice?.identifier, "why": voice == nil ? "no Spanish voice" : nil])
-    if engine != nil { listenToTheAudio() }
+    listenToTheAudio()
     // At «Empezar», with the app in front.
     warmUp()
   }
 
-  func say(_ message: Message) {
-    queue.append(message)
-    next()
+  /// The voices that iOS gives to an app are the ones it has on the phone: none needs the network.
+  private static func spanish() -> AVSpeechSynthesisVoice? {
+    AVSpeechSynthesisVoice(language: "es-ES") ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("es") }
+  }
+
+  var isIdle: Bool { current == nil }
+
+  /// Whether other music sounds. While the voice itself does, what was true before it.
+  var music: Bool { current == nil ? session.isOtherAudioPlaying : musicBefore }
+
+  /// There may be something to say. Called as often as wanted.
+  func wake() {
+    guard !closed, current == nil else { return }
+    guard let script, script.ready() else { return deactivate(triesLeft: 3) }
+    guard !held else { return }
+    if !active {
+      // Asked before activating: afterwards the music is already low.
+      musicBefore = session.isOtherAudioPlaying
+      active = activate()
+      guard !held else { return }
+    }
+    guard let speech = script.next() else { return deactivate(triesLeft: 3) }
+    current = speech
+    begun = false
+    let utterance = AVSpeechUtterance(string: speech.text)
+    utterance.voice = voice
+    if engine == nil {
+      self.utterance = utterance
+      watchVoice()
+      synthesizer.speak(utterance)
+    } else {
+      render(utterance, of: speech)
+    }
   }
 
   func close() {
     closed = true
-    queue = []
+    retry?.cancel()
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
+    // First: what they say from now on belongs to no message.
+    rendering = nil
+    utterance = nil
+    current = nil
     synthesizer.stopSpeaking(at: .immediate)
-    if let engine {
-      // A says it in `didCancel`. Here nothing else would.
-      if let message = current { report("sayfail", message, ["why": "cancelled"]) }
-      rendering = nil
-      current = nil
-      engine.stop()
-      // The mixing session of C is let go as well.
-      if warm {
-        warm = false
-        active = true
-      }
+    engine?.stop()
+    // The mixing session of C is let go as well.
+    if warm {
+      warm = false
+      active = true
     }
     deactivate(triesLeft: 3)
   }
 
-  private func next() {
-    guard current == nil else { return }
-    while let first = queue.first, isExpired(first) {
-      report("drop", queue.removeFirst(), ["why": "expired"])
+  private func later(_ seconds: Double) {
+    retry?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      self?.held = false
+      self?.wake()
     }
-    guard !queue.isEmpty else { return deactivate(triesLeft: 3) }
-    let message = queue.removeFirst()
-    current = message
-    if !active {
-      // Asked before activating: afterwards the music is already low.
-      music = session.isOtherAudioPlaying
-      active = activate(for: message)
-    }
-    let utterance = AVSpeechUtterance(string: message.text)
-    utterance.voice = voice
-    if engine == nil {
-      synthesizer.speak(utterance)
-    } else {
-      render(utterance, of: message)
-    }
+    retry = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
   }
 
-  private func activate(for message: Message) -> Bool {
+  // MARK: - How a message goes
+
+  private func onBegan(_ speech: Speech, _ fields: [String: Any?] = [:]) {
+    begun = true
+    script?.began()
+    report("say", speech, sayFields().merging(fields) { _, new in new })
+  }
+
+  private func onEnded(_ speech: Speech) {
+    script?.ended()
+    report("said", speech, [:])
+    forget()
+    wake()
+  }
+
+  /// The script decides whether it is worth another try.
+  private func onFailed(_ speech: Speech, _ why: String, _ fields: [String: Any?] = [:]) {
+    let started = begun
+    forget()
+    synthesizer.stopSpeaking(at: .immediate)
+    engine?.stopSpeech()
+    script?.failed()
+    report("sayfail", speech, fields.merging(["why": why, "started": started]) { own, _ in own })
+    // The music comes back meanwhile.
+    deactivate(triesLeft: 3)
+    if !held { later(Self.againS) }
+  }
+
+  private func forget() {
+    rendering = nil
+    utterance = nil
+    current = nil
+    alarm += 1
+  }
+
+  // MARK: - The session
+
+  /// Whether the music is low. When it is not, the message is said all the same: better over the music
+  /// than not at all. Only a call makes it wait.
+  private func activate() -> Bool {
     // C: the music is only lowered when the session is activated with `duckOthers`, so the mixing one
     // is let go first.
-    if warm { leaveSilence(for: message) }
+    if warm { leaveSilence() }
     do {
       try session.setCategory(
         .playback,
@@ -138,9 +212,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       try session.setActive(true)
       return true
     } catch {
-      report("audio", message, ["why": "not activated", "code": (error as NSError).code])
+      let code = (error as NSError).code
+      report("audio", nil, ["why": "not activated", "code": code])
+      if code == Self.insufficientPriority || code == Self.cannotInterruptOthers { hold() }
       return false
     }
+  }
+
+  private static let insufficientPriority = AVAudioSession.ErrorCode.insufficientPriority.rawValue
+  private static let cannotInterruptOthers = AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue
+
+  private func hold() {
+    held = true
+    later(Self.callS)
   }
 
   /// Gives the music back. Right after speaking the system may still say that the session is busy.
@@ -173,39 +257,41 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func sayFields() -> [String: Any?] {
-    ["music": music, "focus": active, "vol": Int(session.outputVolume * 100), "out": output()]
+    ["music": music, "focus": active, "vol": Int(session.outputVolume * 100), "out": session.output]
   }
 
   // MARK: - C: the silence
 
   /// Between messages: a mixing session, which lowers nothing, and the loop.
   private func warmUp() {
-    guard variant == .c, let engine, !closed, !warm, current == nil else { return }
+    guard variant == .c, let engine, !closed, !held, !warm, current == nil else { return }
     do {
       try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
       try session.setActive(true)
       try engine.playSilence()
       warm = true
+      toldCold = false
       report("audio", nil, ["why": "silence playing"])
     } catch {
+      guard !toldCold else { return }
+      toldCold = true
       report("audio", nil, ["why": "silence not playing", "code": (error as NSError).code])
     }
   }
 
   /// From the silence to a message. The engine is stopped first, or the session could not be let go.
-  private func leaveSilence(for message: Message) {
+  private func leaveSilence() {
     warm = false
     engine?.stop()
     do {
       try session.setActive(false)
     } catch {
-      report("audio", message, ["why": "silence not deactivated", "code": (error as NSError).code])
+      report("audio", nil, ["why": "silence not deactivated", "code": (error as NSError).code])
     }
   }
 
-  /// After a call or a change of output the loop is put back, or tried again if it had failed, unless
-  /// a message is under way: when it ends, the loop comes back anyway. A has nothing of the kind, and B
-  /// nothing to put back.
+  /// After a call or a change of output the loop is put back, unless a message is under way: when it
+  /// ends, the loop comes back anyway. A has nothing of the kind, and B nothing to put back.
   private func restoreSilence() {
     guard variant == .c, !closed, current == nil else { return }
     warm = false
@@ -215,29 +301,47 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   private func listenToTheAudio() {
     let center = NotificationCenter.default
-    // A change of output stops the engine by itself, and says so here.
-    observers.append(center.addObserver(
-      forName: .AVAudioEngineConfigurationChange, object: engine?.engine, queue: .main
-    ) { [weak self] _ in
-      guard let self, !self.closed else { return }
-      self.report("audio", self.current, ["why": "engine stopped"])
-      self.restoreSilence()
-    })
-    guard variant == .c else { return }
+    if let engine {
+      // A change of output stops the engine by itself, and says so here.
+      observers.append(center.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: engine.engine, queue: .main
+      ) { [weak self] _ in
+        guard let self, !self.closed else { return }
+        self.report("audio", self.current, ["why": "engine stopped"])
+        self.restoreSilence()
+      })
+    }
     observers.append(center.addObserver(
       forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
     ) { [weak self] notice in
       let type = notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-      guard let self, !self.closed, type == AVAudioSession.InterruptionType.ended.rawValue else { return }
-      self.restoreSilence()
+      guard let self, !self.closed else { return }
+      if type == AVAudioSession.InterruptionType.ended.rawValue { self.onCallOver() } else { self.onCall() }
     })
+  }
+
+  /// iOS has already stopped the sound and taken the session.
+  private func onCall() {
+    report("audio", current, ["why": "interrupted"])
+    active = false
+    warm = false
+    hold()
+    if let speech = current { onFailed(speech, "interrupted") }
+  }
+
+  private func onCallOver() {
+    report("audio", nil, ["why": "interruption over"])
+    held = false
+    retry?.cancel()
+    restoreSilence()
+    wake()
   }
 
   // MARK: - B and C: the words as ordinary audio
 
   /// The synthesiser writes the words into buffers, which the engine plays as they come.
-  private func render(_ utterance: AVSpeechUtterance, of message: Message) {
-    let job = Rendering(message)
+  private func render(_ utterance: AVSpeechUtterance, of speech: Speech) {
+    let job = Rendering(speech)
     rendering = job
     let converter = Converter()
     synthesizer.write(utterance) { [weak self] buffer in
@@ -277,7 +381,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       if job.startedAt == nil {
         // When it starts to sound, as A's `didStart`, so that the delays of the variants compare.
         job.startedAt = DispatchTime.now()
-        report("say", job.message, sayFields().merging(["format": rendered]) { own, _ in own })
+        onBegan(job.speech, ["format": rendered])
       }
       watch(job)
     }
@@ -294,24 +398,14 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     guard job.rendered, job.played == job.scheduled, let engine else { return }
     // The handler is also called when the player is stopped, and then not all of it sounded.
     guard engine.isPlaying else { return fail(job, "audio stopped") }
-    report("said", job.message, [:])
-    rendering = nil
-    current = nil
-    next()
+    onEnded(job.speech)
   }
 
   private func fail(_ job: Rendering, _ why: String, code: Int? = nil) {
-    // First: what the stopped player says from now on belongs to no message.
-    rendering = nil
-    synthesizer.stopSpeaking(at: .immediate)
-    engine?.stopSpeech()
     // Enough to tell a voice that never ended from one that stopped halfway.
-    report("sayfail", job.message, [
-      "why": why, "code": code, "scheduled": job.scheduled, "played": job.played,
-      "rendered": job.rendered, "ms": Int(job.seconds * 1000),
+    onFailed(job.speech, why, [
+      "code": code, "scheduled": job.scheduled, "played": job.played, "rendered": job.rendered, "ms": Int(job.seconds * 1000),
     ])
-    current = nil
-    next()
   }
 
   /// Gives the message up if it has not ended the margin after the sound it has so far would have.
@@ -328,56 +422,65 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   // MARK: - A: AVSpeechSynthesizerDelegate
 
-  func speechSynthesizer(_: AVSpeechSynthesizer, didStart _: AVSpeechUtterance) {
-    onMain { speaker, message in speaker.report("say", message, speaker.sayFields()) }
-  }
-
-  func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) {
-    onMain { speaker, message in
-      speaker.report("said", message, [:])
-      speaker.current = nil
-      speaker.next()
+  func speechSynthesizer(_: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+    onMain(utterance) { speaker, speech in
+      speaker.watchVoice()
+      speaker.onBegan(speech)
     }
   }
 
-  func speechSynthesizer(_: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) {
-    onMain { speaker, message in
-      speaker.report("sayfail", message, ["why": "cancelled"])
-      speaker.current = nil
-      speaker.next()
-    }
+  func speechSynthesizer(_: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    onMain(utterance) { speaker, speech in speaker.onEnded(speech) }
+  }
+
+  func speechSynthesizer(_: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    onMain(utterance) { speaker, speech in speaker.onFailed(speech, "cancelled") }
   }
 
   // A developer reports that the voice stops when the phone is locked and goes on when it is unlocked
   // (https://developer.apple.com/forums/thread/849627). These two would show it.
-  func speechSynthesizer(_: AVSpeechSynthesizer, didPause _: AVSpeechUtterance) {
-    onMain { speaker, message in speaker.report("audio", message, ["why": "voice paused"]) }
+  func speechSynthesizer(_: AVSpeechSynthesizer, didPause utterance: AVSpeechUtterance) {
+    onMain(utterance) { speaker, speech in speaker.report("audio", speech, ["why": "voice paused"]) }
   }
 
-  func speechSynthesizer(_: AVSpeechSynthesizer, didContinue _: AVSpeechUtterance) {
-    onMain { speaker, message in speaker.report("audio", message, ["why": "voice resumed"]) }
+  func speechSynthesizer(_: AVSpeechSynthesizer, didContinue utterance: AVSpeechUtterance) {
+    onMain(utterance) { speaker, speech in speaker.report("audio", speech, ["why": "voice resumed"]) }
   }
 
   /// The documentation does not say on which thread the delegate is called.
-  private func onMain(_ then: @escaping (Speaker, Message) -> Void) {
+  private func onMain(_ utterance: AVSpeechUtterance, _ then: @escaping (Speaker, Speech) -> Void) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, let message = self.current else { return }
-      then(self, message)
+      guard let self, self.utterance === utterance, let speech = self.current else { return }
+      then(self, speech)
     }
   }
 
-  private func output() -> String {
-    switch session.currentRoute.outputs.first?.portType {
+  /// A voice that does not answer must not hold the music down, nor the messages that come after.
+  private func watchVoice() {
+    alarm += 1
+    let mine = alarm
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.silentVoiceS) { [weak self] in
+      guard let self, self.alarm == mine, let speech = self.current else { return }
+      self.onFailed(speech, "no answer from the voice")
+    }
+  }
+}
+
+extension AVAudioSession {
+  /// Where the voice comes out: `bluetooth`, `wire`, `other` (a car, a television) or `speaker`, the phone's own.
+  var output: String {
+    switch currentRoute.outputs.first?.portType {
     case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: return "bluetooth"
     case .headphones, .usbAudio: return "wire"
-    default: return "speaker"
+    case .builtInSpeaker, .builtInReceiver, nil: return "speaker"
+    default: return "other"
     }
   }
 }
 
 /// B and C: what is known of the message whose sound is being made. Main thread only.
 private final class Rendering {
-  let message: Message
+  let speech: Speech
   var scheduled = 0
   var played = 0
   /// The synthesiser has given its last, empty buffer.
@@ -388,8 +491,8 @@ private final class Rendering {
   var seconds = 0.0
   var alarm = 0
 
-  init(_ message: Message) {
-    self.message = message
+  init(_ speech: Speech) {
+    self.speech = speech
   }
 }
 

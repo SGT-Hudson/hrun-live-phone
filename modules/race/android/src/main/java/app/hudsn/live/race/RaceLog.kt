@@ -7,7 +7,7 @@ import java.io.RandomAccessFile
 import org.json.JSONObject
 
 /**
- * The log of a test: one JSON object per line. Every line goes to the system in a single write, so it
+ * The log of a race: one JSON object per line. Every line goes to the system in a single write, so it
  * stays even if the app dies right after; `sync` also saves it from a phone that switches off.
  *
  * `t` is the phone's clock, only to be read by people. `m` is the time since boot, which goes on

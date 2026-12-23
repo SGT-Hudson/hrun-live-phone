@@ -1,16 +1,16 @@
 /**
- * From the log that the phone writes during a test to the answer to its question. Pure: the log goes
+ * From the log that the phone writes during a race to a report that somebody can read. Pure: the log goes
  * in as text and the report comes out as text, so all of it can be tested on the computer.
  *
  * Durations come from `m` (time since boot) and delays from `s` (the server's time). `t`, the phone's
  * clock, may be wrong or change in the middle, and is only used when there is nothing better to show.
+ * The log carries neither the messages' words nor the phone's key: only their numbers.
  */
 
-/** A message heard later than this counts as late, and a longer silence counts as a gap. */
+/** A message heard later than this counts as late. */
 const LATE_MS = 15_000;
-const GAP_MS = 15_000;
-/** A voice that had started this long before the end of the log was heard, even if nothing says so. */
-const SPEAKING_MS = 30_000;
+/** A longer silence counts as a gap: at most, the phone asks every fifteen seconds. */
+const GAP_MS = 25_000;
 
 export interface Entry {
   t: number;
@@ -21,15 +21,19 @@ export interface Entry {
   [field: string]: unknown;
 }
 
+/** What became of a message, as the server is told (`race-rules.cases.json`). */
+export type Fate = "said" | "dropped" | "failed" | "muted" | "lost";
+
 export interface MessageRow {
   id: number;
   made: number;
+  /** From when it was made to each thing, or null when it did not happen. */
   receivedMs: number | null;
   startedMs: number | null;
   finishedMs: number | null;
+  who: string;
   music: boolean;
-  /** Why it was not heard, or null when it was. */
-  lost: string | null;
+  fate: Fate;
 }
 
 export interface Silence {
@@ -42,26 +46,23 @@ export interface Summary {
   startedAt: number;
   endedAt: number;
   durationMs: number;
-  /** Somebody pressed «Terminar» with the app alive. */
+  /** He pressed «Terminar». */
   ended: boolean;
-  /** Why the test ended without anybody asking, or null. */
+  /** Why the race ended without anybody asking, or null. */
   cut: string | null;
-  /** How many times the phone closed the app, whether it brought it back or not. */
+  /** How many times the phone closed the app. */
   closed: number;
-  made: number;
-  heard: number;
-  late: number;
-  missing: number;
-  longestDelay: { ms: number; id: number } | null;
+  messages: MessageRow[];
+  /** How late the ones that were said began to sound. */
+  late: { median: number; p90: number; most: number; over: number } | null;
   longestSilence: Silence | null;
   silences: Silence[];
   /** Stretches in which the app did not run at all, because it was asleep or dead. */
   stopped: { times: number; ms: number; longestMs: number };
   battery: { from: number; to: number; perHour: number | null; mahPerHour: number | null } | null;
   screenOffMs: number;
-  /** Which of the iPhone's ways of speaking (A, B, C) the test measured; null in a log from before them. */
-  variant: string | null;
-  messages: MessageRow[];
+  /** The iPhone's ways of speaking (A, B, C) that were used, in order. */
+  variants: string[];
   warnings: string[];
 }
 
@@ -100,52 +101,43 @@ export function summarise(entries: Entry[]): Summary | null {
 
   const of = (event: string) => entries.filter(({ e }) => e === event);
   const clock = serverClock(entries);
-  const endsAt = clock(last.at);
-  const messages = messagesOf(entries, endsAt);
-  const heard = messages.filter(({ lost }) => lost === null);
-  const delays = heard.map(({ id, startedMs }) => ({ id, ms: startedMs ?? 0 }));
+  const messages = messagesOf(entries);
   const silences = silencesOf(entries, (at) => clock(at) ?? first.t + at - first.at);
   const pauses = pausesOf(entries).filter((ms) => ms > GAP_MS);
-  const longest = <T extends { ms: number }>(all: T[]): T | null =>
-    all.reduce<T | null>((most, one) => (most && most.ms >= one.ms ? most : one), null);
-
-  const broken = entries.find(({ e, why }) => e === "found dead" || (e === "stop" && why !== "asked"));
-  const cut = broken ? (CUTS[String(broken.why)] ?? "el móvil cerró la app y no la volvió a abrir") : null;
+  const stop = of("stop")[0];
 
   const summary: Summary = {
     startedAt: clock(first.at) ?? first.t,
-    endedAt: endsAt ?? last.t,
+    endedAt: clock(last.at) ?? last.t,
     durationMs: last.at - first.at,
-    ended: of("stop").some(({ why }) => why === "asked"),
-    cut,
-    closed: of("restart").length + (cut && !CUTS[String(broken?.why)] ? 1 : 0),
-    made: messages.length,
-    heard: heard.length,
-    late: delays.filter(({ ms }) => ms > LATE_MS).length,
-    missing: messages.length - heard.length,
-    longestDelay: longest(delays),
-    longestSilence: longest(silences),
+    ended: String(stop?.why).startsWith("asked"),
+    cut: CUTS[String(stop?.why)] ?? null,
+    // The phone brought it back by itself, or he did by opening it: that one says both things.
+    closed: of("restart").length,
+    messages,
+    late: lateOf(messages),
+    longestSilence: silences.reduce<Silence | null>((most, one) => (most && most.ms >= one.ms ? most : one), null),
     silences: silences.filter(({ ms }) => ms > GAP_MS),
     stopped: { times: pauses.length, ms: sum(pauses), longestMs: Math.max(0, ...pauses) },
     battery: batteryOf(of("bat")),
     screenOffMs: screenOffOf(entries),
-    variant: variantOf(entries),
-    messages,
+    variants: [...new Set(entries.flatMap(({ variant }) => (typeof variant === "string" ? [variant] : [])))],
     warnings: [],
   };
   summary.warnings = warningsOf(entries, summary, clock);
   return summary;
 }
 
-/** The ends that the app itself writes down when it cannot go on. */
+/** The ends that nobody asked for. */
 const CUTS: Record<string, string> = {
-  "no permission for the location": "la app no tiene permiso para usar la ubicación",
-  "not allowed in the foreground": "el móvil no dejó que la app trabajara con la pantalla bloqueada",
+  unlinked: "este móvil dejó de estar enlazado",
+  over: "la carrera ya se había cerrado",
+  "no key": "el móvil no pudo leer su clave",
 };
 
-/** The line in which the test is over: what the app writes when it is opened again later is not part of it. */
+/** The line in which the race is over. */
 function endOf(entries: Entry[]): number {
-  const end = entries.findIndex(({ e }) => e === "stop" || e === "found dead");
+  const end = entries.findIndex(({ e }) => e === "stop");
   return end < 0 ? entries.length - 1 : end;
 }
 
@@ -158,50 +150,40 @@ function serverClock(entries: Entry[]): (at: number) => number | null {
   };
 }
 
-/**
- * Every message that the server made during the test. They come from its timetable and not from what
- * arrived: a dead app receives nothing, and its messages are precisely the ones that must count.
- */
-function messagesOf(entries: Entry[], endsAt: number | null): MessageRow[] {
-  const base = entries.find(({ e }) => e === "base");
-  const [from, next, every] = [num(base?.last), num(base?.next), num(base?.every)];
-  if (endsAt === null || from === null || next === null || every === null || every <= 0) return [];
+const FATES: Record<number, Fate> = { 1: "said", 2: "dropped", 3: "failed", 4: "muted" };
+const WHO: Record<number, string> = { 0: "copiloto", 1: "alguien espera", 2: "automático" };
 
-  const rows: MessageRow[] = [];
-  for (let id = from + 1, made = next; made <= endsAt; id++, made += every) {
-    const own = entries.filter((entry) => entry.id === id);
-    const find = (event: string) => own.find(({ e }) => e === event);
-    const after = (entry: Entry | undefined) => (num(entry?.s) === null ? null : (entry?.s as number) - made);
-    const started = find("say");
-    const finished = find("said");
-    const stillSpeaking = started && !find("sayfail") && endsAt - (num(started.s) ?? 0) < SPEAKING_MS;
-    const isHeard = Boolean(finished ?? stillSpeaking);
-    // The test ended before its time to be heard was over.
-    if (!isHeard && !find("sayfail") && !find("drop") && endsAt - made < LATE_MS) continue;
-
-    rows.push({
+/** Every message that reached the phone, in order. What never reached it only the server knows. */
+function messagesOf(entries: Entry[]): MessageRow[] {
+  return entries.filter(({ e }) => e === "msg").flatMap((arrived) => {
+    const [id, made] = [num(arrived.id), num(arrived.made)];
+    if (id === null || made === null) return [];
+    const own = entries.filter((entry) => entry.id === id && entry.what !== "repeat");
+    const after = (event: string) => {
+      const s = num(own.findLast(({ e }) => e === event)?.s);
+      return s === null ? null : Math.max(0, s - made);
+    };
+    return [{
       id,
       made,
-      receivedMs: after(find("msg")),
-      startedMs: after(started),
-      finishedMs: after(finished),
-      music: started?.music === true,
-      lost: isHeard ? null : lossOf(own),
-    });
-  }
-  return rows;
+      receivedMs: after("msg"),
+      startedMs: after("say"),
+      finishedMs: after("said"),
+      who: [WHO[num(arrived.p) ?? -1], arrived.k].filter((word) => typeof word === "string").join(", "),
+      music: own.some(({ e, music }) => e === "say" && music === true),
+      fate: FATES[num(own.find(({ e }) => e === "done")?.state) ?? -1] ?? "lost",
+    }];
+  });
 }
 
-function lossOf(own: Entry[]): string {
-  const has = (event: string) => own.some(({ e }) => e === event);
-  if (has("say")) return "se cortó a medias";
-  if (has("sayfail")) return "llegó, pero la voz falló";
-  if (has("drop")) return "llegó cuando ya había caducado";
-  if (has("msg")) return "llegó y no se dijo";
-  return "no llegó al móvil";
+function lateOf(messages: MessageRow[]): Summary["late"] {
+  const all = messages.flatMap(({ fate, startedMs }) => (fate === "said" && startedMs !== null ? [startedMs] : [])).sort((one, other) => one - other);
+  if (all.length === 0) return null;
+  const at = (share: number) => all[Math.min(all.length - 1, Math.ceil(all.length * share) - 1)] as number;
+  return { median: at(0.5), p90: at(0.9), most: all.at(-1) as number, over: all.filter((ms) => ms > LATE_MS).length };
 }
 
-/** The stretches between one answer of the server and the next, the two ends of the test included. */
+/** The stretches between one answer of the server and the next, the two ends of the race included. */
 function silencesOf(entries: Entry[], hourOf: (at: number) => number): Silence[] {
   const silences: Silence[] = [];
   let start = 0;
@@ -217,8 +199,8 @@ function silencesOf(entries: Entry[], hourOf: (at: number) => number): Silence[]
 }
 
 function silenceReason(inside: Entry[], ms: number): string {
-  if (inside.some(({ e }) => e === "restart")) return "el móvil cerró la app y luego la volvió a abrir";
-  if (inside.some(({ e }) => e === "found dead")) return "el móvil cerró la app";
+  if (inside.some(({ e }) => e === "found dead")) return "el móvil cerró la app, hasta que se volvió a abrir";
+  if (inside.some(({ e }) => e === "restart")) return "el móvil cerró la app y luego la recuperó";
   const failed = inside.filter(({ e, ok }) => e === "req" && ok === false);
   const still = sum(pausesOf(inside).filter((pause) => pause > GAP_MS));
   if (still >= ms / 2) {
@@ -230,7 +212,7 @@ function silenceReason(inside: Entry[], ms: number): string {
   return `el servidor no contestó (${failed.length} intentos${offline}${kinds ? `: ${kinds}` : ""})`;
 }
 
-/** How long the app did nothing between one request and the next. Five seconds is the normal pause. */
+/** How long the app did nothing between one request and the next. */
 function pausesOf(entries: Entry[]): number[] {
   const turns = entries.filter(({ e }, index) => e === "req" || index === 0 || index === entries.length - 1);
   return turns.slice(1).map((turn, index) => {
@@ -261,13 +243,6 @@ function batteryOf(readings: Entry[]): Summary["battery"] {
   return { from, to, perHour: enough ? pct / hours : null, mahPerHour: enough && knowsMah ? mah / hours : null };
 }
 
-/** From the line that starts the test, or else from the voice's own lines, which carry it too. */
-function variantOf(entries: Entry[]): string | null {
-  const of = (entry: Entry | undefined) => (typeof entry?.variant === "string" ? entry.variant : null);
-  const voice = entries.find(({ e, variant }) => ["voice", "say", "said", "sayfail"].includes(e) && typeof variant === "string");
-  return of(entries.find(({ e }) => e === "start")) ?? of(voice);
-}
-
 function screenOffOf(entries: Entry[]): number {
   let total = 0;
   let since: number | null = null;
@@ -282,7 +257,7 @@ function screenOffOf(entries: Entry[]): number {
   return total + (since === null ? 0 : (entries.at(-1)?.at ?? since) - since);
 }
 
-/** What may spoil the reading of the numbers above. */
+/** What went wrong, or may spoil the reading of the numbers above. */
 function warningsOf(entries: Entry[], summary: Summary, clock: (at: number) => number | null): string[] {
   const of = (event: string) => entries.filter(({ e }) => e === event);
   const started = of("say");
@@ -291,42 +266,30 @@ function warningsOf(entries: Entry[], summary: Summary, clock: (at: number) => n
     if (when) warnings.push(text);
   };
 
-  warn(summary.cut !== null, `La prueba se cortó: ${summary.cut}.`);
-  warn(
-    summary.cut === null && !summary.ended,
-    `El registro acaba a las ${hour(summary.endedAt)} sin que nadie pulsara «Terminar». Si ya no estaba en marcha, el móvil la cerró.`,
-  );
-  const exits = [...of("restart"), ...of("found dead")].map(({ exit, detail }) => exitName(num(exit), detail));
+  warn(summary.cut !== null, `Se paró sola: ${summary.cut}.`);
+  warn(summary.cut === null && !summary.ended, `El registro acaba a las ${hour(summary.endedAt)} sin que nadie pulsara «Terminar». Si ya no estaba en marcha, el móvil la cerró.`);
+  const exits = of("restart").map(({ exit, detail }) => exitName(num(exit), detail));
   warn(exits.length > 0, `El móvil cerró la app ${times(exits.length)}: ${exits.join("; ")}.`);
+  warn(of("cut").length > 0, "El móvil no dejó que la app volviera con la pantalla bloqueada.");
+  warn(of("base").length === 0 && of("restart").length === 0, "El servidor no contestó nunca.");
 
-  warn(of("base").length === 0, "El servidor no contestó nunca: no se sabe cuántos mensajes hubo.");
   const silent = started.filter(({ vol }) => vol === 0).length;
-  warn(silent > 0, `${count(silent, "mensaje se dijo", "mensajes se dijeron")} con el volumen a cero.`);
+  warn(silent > 0, `${count(silent, "frase se dijo", "frases se dijeron")} con el volumen a cero.`);
   const unfocused = started.filter(({ focus }) => focus === false).length;
-  warn(
-    unfocused > 0,
-    `En ${count(unfocused, "mensaje", "mensajes")} el móvil no dejó bajar la música. Puede que no se oyeran aunque aquí cuenten: hay que fiarse del oído.`,
-  );
+  warn(unfocused > 0, `En ${count(unfocused, "frase", "frases")} el móvil no dejó bajar la música. Puede que no se oyeran aunque aquí cuenten.`);
   const voice = of("voice").findLast(({ ok }) => ok === false);
   warn(voice !== undefined, `La voz dio problemas: ${String(voice?.why)}.`);
-  warn(
-    of("bat").some(({ plugged }) => plugged === true),
-    "El móvil estuvo enchufado parte del tiempo: así no se duerme igual, y ese rato no cuenta para la batería.",
-  );
-  warn(
-    summary.durationMs > 0 && summary.screenOffMs < summary.durationMs * 0.8,
-    `La pantalla solo estuvo apagada ${duration(summary.screenOffMs)} de ${duration(summary.durationMs)}.`,
-  );
+  const failures = [...new Set(of("sayfail").map(({ why }) => String(why)))];
+  warn(failures.length > 0, `La voz falló al decir algo: ${failures.join(", ")}.`);
+  warn(of("location").some(({ is }) => is === "denied"), "La app no tenía permiso para usar la ubicación, que es lo que la mantiene despierta.");
+  warn(of("bat").some(({ plugged }) => plugged === true), "El móvil estuvo enchufado parte del tiempo: ese rato no cuenta para la batería.");
   const known = entries.find(({ s }) => num(s) !== null);
   const ahead = known ? known.t - (clock(known.at) ?? known.t) : 0;
-  warn(
-    Math.abs(ahead) > 60_000,
-    `El reloj del móvil va ${duration(Math.abs(ahead))} ${ahead > 0 ? "adelantado" : "atrasado"}. Los retrasos no dependen de él.`,
-  );
+  warn(Math.abs(ahead) > 60_000, `El reloj del móvil va ${duration(Math.abs(ahead))} ${ahead > 0 ? "adelantado" : "atrasado"}. Los retrasos no dependen de él.`);
   return warnings;
 }
 
-/** The reasons of `ApplicationExitInfo` in Android that say something about this test. */
+/** The reasons of `ApplicationExitInfo` in Android that say something here. */
 const EXITS: Record<number, string> = {
   1: "se cerró ella sola",
   2: "el sistema la mató",
@@ -372,57 +335,53 @@ export function duration(ms: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-function verdict({ made, missing, late, cut, closed }: Summary): string {
-  const result = `${count(made, "mensaje", "mensajes")}, ${missing} sin sonar y ${late} con retraso.`;
-  if (cut) return `MAL: ${cut}. De ${result}`;
-  if (made === 0) return "Aún no se puede decir nada: no hubo ningún mensaje.";
-  if (missing > 0 || late > 0) return `MAL: de ${result}`;
-  const but = closed === 0 ? "" : `, pero el móvil cerró la app ${times(closed)} y la volvió a abrir`;
-  return `BIEN: ${count(made, "mensaje, dicho", "mensajes, todos dichos")} a tiempo${but}.`;
+const fated = (messages: MessageRow[], fate: Fate) => messages.filter((one) => one.fate === fate).length;
+
+function verdict({ messages, late }: Summary): string {
+  if (messages.length === 0) return "No llegó ningún mensaje.";
+  const [said, failed, lost] = [fated(messages, "said"), fated(messages, "failed"), fated(messages, "lost")];
+  const result = `${said} de ${count(messages.length, "mensaje dicho", "mensajes dichos")}${late && late.over > 0 ? `, ${late.over} con más de 15 s de retraso` : ""}`;
+  return failed + lost === 0 ? `${result}.` : `${result}. OJO: ${failed + lost} sin decir por un fallo.`;
 }
 
 /** The report that is shared: the answer first, then what it comes from, and the whole log at the end. */
-export function writeReport(log: string): string {
+export function writeReport(log: string, race: string | null = null): string {
   const entries = parseLog(log);
   const summary = summarise(entries);
   if (!summary) return "No hay ningún registro que contar.\n";
-  const { battery, longestDelay, longestSilence, stopped, messages } = summary;
+  const { battery, late, longestSilence, stopped, messages } = summary;
   const phone = entries.findLast(({ e }) => e === "phone");
   const voice = entries.findLast(({ e, ok }) => e === "voice" && ok === true);
-  const heard = messages.filter(({ lost }) => lost === null);
   const places = [...new Set(entries.filter(({ e }) => e === "say").map(({ out }) => PLACES[String(out)] ?? String(out)))];
   const yes = (value: unknown) => (value === true ? "sí" : "no");
 
   const lines = [
-    "INFORME DE LA PRUEBA DE VOZ",
+    "INFORME DE HRUN LIVE · VOZ",
+    ...(race === null ? [] : [race]),
     "",
     verdict(summary),
-    variantLine(summary.variant, phone),
     "",
     `Empezó el ${day(summary.startedAt)} a las ${hour(summary.startedAt)}, acabó a las ${hour(summary.endedAt)} y duró ${duration(summary.durationMs)}.`,
     `Pantalla apagada: ${duration(summary.screenOffMs)}.`,
     "",
-    `Mensajes creados: ${summary.made}`,
-    `Dichos: ${summary.heard}`,
-    `  de ellos, con más de 15 s de retraso: ${summary.late}`,
-    `  de ellos, con música sonando: ${heard.filter(({ music }) => music).length}`,
-    `Sin sonar: ${summary.missing}`,
-    `Mayor retraso: ${longestDelay ? `${inSeconds(longestDelay.ms)} (mensaje ${longestDelay.id % 1000})` : "—"}`,
-    `Mayor silencio del servidor: ${longestSilence ? `${duration(longestSilence.ms)}, desde las ${hour(longestSilence.at)} (lo normal son 5 s)` : "—"}`,
+    `Mensajes que llegaron: ${messages.length}`,
+    `  dichos: ${fated(messages, "said")}`,
+    `  caducados o sustituidos por otro más nuevo: ${fated(messages, "dropped")}`,
+    `  en silencio (a petición o por el altavoz): ${fated(messages, "muted")}`,
+    `  la voz falló: ${fated(messages, "failed")}`,
+    ...(fated(messages, "lost") > 0 ? [`  sin saber qué fue de ellos: ${fated(messages, "lost")}`] : []),
+    `Retraso al empezar a sonar: ${late ? `${inSeconds(late.median)} lo normal, ${inSeconds(late.p90)} nueve de cada diez, ${inSeconds(late.most)} el que más` : "—"}`,
+    `Mayor silencio del servidor: ${longestSilence ? `${duration(longestSilence.ms)}, desde las ${hour(longestSilence.at)}` : "—"}`,
     `App cerrada por el móvil: ${summary.closed === 0 ? "nunca" : times(summary.closed)}`,
-    `App parada más de 15 s: ${stopped.times === 0 ? "nunca" : `${times(stopped.times)}, ${duration(stopped.ms)} en total, la más larga de ${duration(stopped.longestMs)}`}`,
+    `App parada más de 25 s: ${stopped.times === 0 ? "nunca" : `${times(stopped.times)}, ${duration(stopped.ms)} en total, la más larga de ${duration(stopped.longestMs)}`}`,
     `Batería: ${battery ? `del ${battery.from} % al ${battery.to} %${battery.perHour === null ? "" : `, ${decimal(battery.perHour)} puntos por hora`}${battery.mahPerHour === null ? "" : ` (${Math.round(battery.mahPerHour)} mAh por hora)`}` : "—"}`,
     "",
-    `Móvil: ${phone ? `${String(phone.model)}, ${String(phone.system)}${phone.build ? ` (${String(phone.build)})` : ""}` : "—"}`,
-    ...(phone && "exempt" in phone
-      ? [`Fuera del ahorro de batería: ${yes(phone.exempt)}. Procesador despierto a propósito: ${yes(phone.awake)}.`]
-      : []),
+    `Móvil: ${phone ? `${String(phone.model)}, ${String(phone.system)}${phone.build ? ` (${String(phone.build)})` : ""}, app ${String(phone.app)}` : "—"}`,
+    ...(phone && "exempt" in phone ? [`Fuera del ahorro de batería: ${yes(phone.exempt)}. Procesador despierto a propósito: ${yes(phone.awake)}.`] : []),
     `Voz: ${voice ? `${String(voice.name)}${voice.net === true ? ", que necesita internet" : ""}` : "—"}. Por dónde sonó: ${places.join(", ") || "—"}.`,
+    ...(isAndroid(phone) ? [] : [`Manera de hablar: ${summary.variants.join(", ") || "—"}.`]),
     ...section("AVISOS", summary.warnings.map((text) => `- ${text}`)),
-    ...section(
-      "SILENCIOS DE MÁS DE 15 S",
-      summary.silences.map(({ at, ms, why }) => `- ${hour(at)}, ${duration(ms)}: ${why}`),
-    ),
+    ...section("SILENCIOS DE MÁS DE 25 S", summary.silences.map(({ at, ms, why }) => `- ${hour(at)}, ${duration(ms)}: ${why}`)),
     ...section("MENSAJES (lo que pasó desde que se creó cada uno)", messages.map(messageLine)),
     ...section("REGISTRO COMPLETO", [log.trimEnd()]),
     "",
@@ -430,18 +389,7 @@ export function writeReport(log: string): string {
   return lines.join("\n");
 }
 
-const VARIANTS: Record<string, string> = {
-  A: "la voz del iPhone habla directamente",
-  B: "la voz se genera aparte y suena como cualquier audio",
-  C: "como B, con un silencio continuo que mantiene el audio activo",
-};
-
-function variantLine(variant: string | null, phone: Entry | undefined): string {
-  if (variant === null) return "Variante de voz: —";
-  const android = typeof phone?.system === "string" && phone.system.startsWith("Android");
-  const what = android ? "la única que hay en Android" : VARIANTS[variant];
-  return `Variante de voz: ${variant}${what ? `, ${what}` : ""}.`;
-}
+const isAndroid = (phone: Entry | undefined) => typeof phone?.system === "string" && phone.system.startsWith("Android");
 
 const PLACES: Record<string, string> = {
   bluetooth: "auriculares Bluetooth",
@@ -451,9 +399,19 @@ const PLACES: Record<string, string> = {
 
 const section = (title: string, lines: string[]) => (lines.length === 0 ? [] : ["", title, ...lines]);
 
-function messageLine({ id, made, receivedMs, startedMs, finishedMs, music, lost }: MessageRow): string {
-  const start = `- ${id % 1000}, creado a las ${hour(made)}:`;
-  if (lost !== null) return `${start} NO SONÓ, ${lost}${receivedMs === null ? "" : ` (llegó a los ${inSeconds(receivedMs)})`}`;
+const UNSAID: Record<Exclude<Fate, "said">, string> = {
+  dropped: "no se dijo: caducó o llegó otro más nuevo",
+  muted: "no se dijo: en silencio o sin auriculares",
+  failed: "LA VOZ FALLÓ",
+  lost: "NO SE SABE",
+};
+
+function messageLine({ id, made, receivedMs, startedMs, finishedMs, music, who, fate }: MessageRow): string {
+  const start = `- ${id} (${who}), creado a las ${hour(made)}: llegó ${inSeconds(receivedMs)}`;
+  if (fate !== "said") return `${start}, ${UNSAID[fate]}`;
   const late = startedMs !== null && startedMs > LATE_MS ? "  << TARDE" : "";
-  return `${start} llegó ${inSeconds(receivedMs)}, empezó ${inSeconds(startedMs)}, acabó ${inSeconds(finishedMs)}, ${music ? "con" : "sin"} música${late}`;
+  return `${start}, empezó ${inSeconds(startedMs)}, acabó ${inSeconds(finishedMs)}, ${music ? "con" : "sin"} música${late}`;
 }
+
+/** What of the report fits on the phone's own screen: all but the log. */
+export const summaryOf = (report: string): string => report.split("\nREGISTRO COMPLETO\n")[0]!.trimEnd();
