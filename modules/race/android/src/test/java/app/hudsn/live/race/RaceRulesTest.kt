@@ -48,6 +48,11 @@ class RaceRulesTest {
       if (step.has("ended")) rules.ended(at)
       if (step.has("failed")) rules.failed(at)
       if (step.has("stopped")) rules.stopped(at)
+      if (step.has("cut")) {
+        val cut = rules.givesWay(at)
+        assertEquals("$where, cut", step.getBoolean("cut"), cut)
+        if (cut) rules.cut(at)
+      }
       if (step.has("says")) {
         val expected = if (step.isNull("says")) null else step.getString("says")
         assertEquals("$where, says", expected, rules.next(at, step.optBoolean("speaker"))?.text)

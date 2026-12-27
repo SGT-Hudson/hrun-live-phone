@@ -12,6 +12,15 @@ protocol Script: AnyObject {
   func failed()
   /// The headphones, «Silenciar» or a call have stopped it.
   func stopped()
+  /// Whether the cheer that sounds has to stop now, for something that cannot wait for its end. Then it is `cut`.
+  func givesWay() -> Bool
+  func cut()
+}
+
+extension Script {
+  func givesWay() -> Bool { false }
+
+  func cut() { stopped() }
 }
 
 /// One sentence and no more: «Probar la voz», a test cheer, and the goodbye of a race that ends by itself.
@@ -197,7 +206,11 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
 
   /// There may be something to say. Called as often as wanted.
   func wake() {
-    guard !closed, current == nil else { return }
+    guard !closed else { return }
+    if let speech = current, speech.cheer != nil, script?.givesWay() == true {
+      return onFailed(speech, "somebody at 50 m", ofSound: true, tell: { $0.cut() })
+    }
+    guard current == nil else { return }
     guard let script, script.ready() else { return deactivate(triesLeft: 3) }
     guard !held else { return }
     // Asked before activating: afterwards the music is already low.
@@ -231,13 +244,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
   /// The headphones have gone: a cheer does not go on through the phone's own speaker. A message is over too soon
   /// to matter.
   func unplugged() {
-    if let speech = current, speech.cheer != nil { onFailed(speech, "no headphones", ofSound: true, stopped: true) }
+    if let speech = current, speech.cheer != nil { onFailed(speech, "no headphones", ofSound: true, tell: { $0.stopped() }) }
   }
 
   /// «Silenciar» with a cheer in the middle: it has been heard. One that was only being announced waits.
   func hush() {
     guard let speech = current, speech.cheer != nil else { return }
-    soundSince == nil ? onFailed(speech, "muted", ofSound: true, stopped: true) : onPlayed(speech)
+    soundSince == nil ? onFailed(speech, "muted", ofSound: true, tell: { $0.stopped() }) : onPlayed(speech)
   }
 
   func close() {
@@ -292,16 +305,16 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
   }
 
   /// The script decides whether it is worth another try. `broken`: it would fail in the same way. `ofSound`: there
-  /// is nothing wrong with the voice, and the log does not say `sayfail`. `stopped`: nor with the recording.
+  /// is nothing wrong with the voice, and the log does not say `sayfail`. `tell`: what the script hears of it.
   private func onFailed(
-    _ speech: Speech, _ why: String, _ fields: [String: Any?] = [:], broken: Bool = false, ofSound: Bool = false, stopped: Bool = false
+    _ speech: Speech, _ why: String, _ fields: [String: Any?] = [:], broken: Bool = false, ofSound: Bool = false, tell: (Script) -> Void = { $0.failed() }
   ) {
     let ofSound = ofSound || soundSince != nil
     let started = ofSound ? soundSince != nil : begun
     forget()
     synthesizer.stopSpeaking(at: .immediate)
     engine?.stopSpeech()
-    stopped ? script?.stopped() : script?.failed()
+    script.map(tell)
     report(ofSound ? "playfail" : "sayfail", speech, fields.merging(["why": why, "started": started]) { own, _ in own })
     if broken { rebuild() }
     // The music comes back meanwhile.
@@ -333,7 +346,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         guard let self, self.alarm == mine, self.current != nil else { return }
         self.alarm += 1
         if let why { return self.onFailed(speech, why, ofSound: true) }
-        guard self.lower() else { return self.onFailed(speech, "interrupted", ofSound: true, stopped: true) }
+        guard self.lower() else { return self.onFailed(speech, "interrupted", ofSound: true, tell: { $0.stopped() }) }
         guard let sound = data.flatMap({ try? AVAudioPlayer(data: $0) }), sound.prepareToPlay() else {
           return self.onFailed(speech, "open: not prepared", ofSound: true)
         }
@@ -554,7 +567,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     active = false
     warm = false
     hold()
-    if let speech = current { onFailed(speech, "interrupted", stopped: true) }
+    if let speech = current { onFailed(speech, "interrupted", tell: { $0.stopped() }) }
   }
 
   private func onReset() {

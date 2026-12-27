@@ -42,6 +42,8 @@ final class Run: Script {
   /// What the voice tells the script.
   var told: [String] = []
   var waiting: [Speech] = []
+  /// Something has come that the cheer that sounds has to stop for.
+  var urgent = false
   var speaker: Speaker!
 
   init(_ variant: VoiceVariant, reset: Bool = true) {
@@ -71,6 +73,11 @@ final class Run: Script {
   func ended() { told.append("ended") }
   func failed() { told.append("failed") }
   func stopped() { told.append("stopped") }
+  func givesWay() -> Bool { urgent }
+  func cut() {
+    urgent = false
+    told.append("cut")
+  }
 
   func voice(_ events: Set<String> = ["voice", "say", "said", "sayfail", "play", "played", "playfail"]) -> [String] {
     lines.filter { events.contains(String($0.split(separator: " ")[0])) }
@@ -489,7 +496,42 @@ for variant in [VoiceVariant.a, .b, .c] {
     let lines = run.lines
     run.speaker.unplugged()
     run.speaker.hush()
+    run.urgent = true
+    run.speaker.wake()
     expect("\(name): a message goes on", run.lines == lines, "\(run.lines)")
+    run.speaker.close()
+  }
+
+  do {
+    let run = Run(variant)
+    Fake.soundHangs = true
+    run.cheer(7)
+    wait(0.4)
+    run.say(1)
+    expect("\(name): a message waits until it ends", run.voice().last == "play c7", "\(run.lines)")
+    run.urgent = true
+    run.speaker.wake()
+    expect("\(name): but one that cannot wait stops it", run.voice().last == "playfail c7 somebody at 50 m" && run.told == ["began", "cut"] && !Fake.sounds[0].isPlaying, "\(run.lines) \(run.told)")
+    wait(1.4)
+    expect("\(name): and is said a second later", run.voice().suffix(2) == ["say 1", "said 1"], "\(run.lines)")
+    expect("\(name): with the music low again", run.calls(["session active", "session inactive notify"]).suffix(3).contains("session active"), "\(run.calls())")
+    run.speaker.close()
+  }
+
+  do {
+    let run = Run(variant)
+    Fake.voiceHangs = true
+    Fake.autoPlay = false
+    run.cheer(7)
+    wait(0.2)
+    run.urgent = true
+    run.waiting.append(speech(1))
+    run.speaker.wake()
+    expect("\(name): also while it is only announced", run.told == ["cut"] && run.voice().last == "playfail c7 somebody at 50 m" && !Fake.calls.contains("sound play"), "\(run.lines) \(run.told)")
+    Fake.voiceHangs = false
+    Fake.autoPlay = true
+    wait(1.4)
+    expect("\(name): and what its voice still tells is not taken for the next one's", run.voice().suffix(2) == ["say 1", "said 1"], "\(run.lines)")
     run.speaker.close()
   }
 }

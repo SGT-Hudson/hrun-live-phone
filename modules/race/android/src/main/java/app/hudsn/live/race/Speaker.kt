@@ -30,6 +30,11 @@ interface Script {
 
   /** The headphones, «Silenciar», a call or another app have stopped it. */
   fun stopped()
+
+  /** Whether the cheer that sounds has to stop now, for something that cannot wait for its end. Then it is [cut]. */
+  fun givesWay(): Boolean = false
+
+  fun cut() = stopped()
 }
 
 /**
@@ -142,7 +147,9 @@ class Speaker(
 
   /** There may be something to say. Called on the main thread, as often as wanted. */
   fun wake() {
-    if (closed || current != null) return
+    if (closed) return
+    if (current?.cheer != null && script.givesWay()) dropSound("somebody at 50 m", script::cut)
+    if (current != null) return
     if (!script.ready()) return releaseFocus()
     // It would sound over the call. What waits goes on waiting, and expires in its time.
     if (phone.isInCall) {
@@ -379,15 +386,20 @@ class Speaker(
   /** There is nothing wrong with the recording. */
   private fun stopSound(why: String) = giveUpSound(why, script::stopped)
 
-  /** Not `sayfail`: there is nothing wrong with the voice. */
   private fun giveUpSound(why: String, tell: () -> Unit) {
+    if (current == null) return
+    dropSound(why, tell)
+    releaseFocus()
+    later(AGAIN_MS)
+  }
+
+  /** Not `sayfail`: there is nothing wrong with the voice. */
+  private fun dropSound(why: String, tell: () -> Unit) {
     val speech = current ?: return
     tell()
     report("playfail", speech, arrayOf("why" to why, "started" to (playingSince != null)))
     tts?.stop()
     finish()
-    releaseFocus()
-    later(AGAIN_MS)
   }
 
   /** The script decides whether it is worth another try, which is not made at once: the engine may be coming back. */

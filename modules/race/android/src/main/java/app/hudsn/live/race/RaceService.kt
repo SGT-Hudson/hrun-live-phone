@@ -282,6 +282,10 @@ class RaceService : Service(), Script {
 
   override fun stopped() = saving { rules.stopped(SystemClock.elapsedRealtime()) }
 
+  override fun givesWay(): Boolean = rules.givesWay(SystemClock.elapsedRealtime())
+
+  override fun cut() = saving { rules.cut(SystemClock.elapsedRealtime()) }
+
   private fun <T> saving(what: () -> T): T = what().also { save() }
 
   private fun onVoice(event: String, speech: Speech?, fields: Array<out Pair<String, Any?>>) {

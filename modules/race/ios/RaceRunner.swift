@@ -369,6 +369,10 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
 
   func stopped() { saving { rules.stopped(at: BootClock.elapsed()) } }
 
+  func givesWay() -> Bool { rules.givesWay(at: BootClock.elapsed()) }
+
+  func cut() { saving { rules.cut(at: BootClock.elapsed()) } }
+
   func isCheerNext() -> Bool { rules.isCheerNext(at: BootClock.elapsed(), speaker: isSpeaker) }
 
   private func saving<T>(_ what: () -> T) -> T {

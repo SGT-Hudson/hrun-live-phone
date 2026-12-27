@@ -63,6 +63,7 @@ export function DetailsScreen({ status, onBack, onShare }: Props) {
               trackColor={{ true: INK, false: RULE }}
               thumbColor="#fff"
               accessibilityLabel="Mantener despierto el procesador"
+              style={styles.touch}
             />
           </View>
         </Card>
@@ -87,4 +88,5 @@ const styles = StyleSheet.create({
   chosenText: { color: "#fff" },
   setting: { flexDirection: "row", alignItems: "center", gap: 12 },
   grow: { flex: 1 },
+  touch: { minWidth: 48, minHeight: 48 },
 });

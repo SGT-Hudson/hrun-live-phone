@@ -57,6 +57,11 @@ for one in cases["races"]! {
     if step["ended"] != nil { rules.ended(at: at) }
     if step["failed"] != nil { rules.failed(at: at) }
     if step["stopped"] != nil { rules.stopped(at: at) }
+    if let wanted = step["cut"] as? Bool {
+      let cut = rules.givesWay(at: at)
+      expect("\(name), cut", cut, wanted)
+      if cut { rules.cut(at: at) }
+    }
     if let says = step["says"] {
       let speaker = step["speaker"] as? Bool ?? false
       let isCheer = rules.isCheerNext(at: at, speaker: speaker)

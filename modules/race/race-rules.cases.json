@@ -1126,6 +1126,133 @@
       ]
     },
     {
+      "name": "one at 50 m ends the wait of whoever it is about, and nobody else's",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true},
+        {"at": 20000, "answer": {"now": 1020000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "50m", "say": "Núria te espera a 50 metros.", "made": 1020000, "expires": 1050000, "valid": 10, "near": "Núria · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Núria te espera a 50 metros."},
+        {"at": 23000, "ended": true, "says": null},
+        {"at": 40000, "answer": {"now": 1040000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1040000, "expires": 1070000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Marta te espera a 50 metros."},
+        {"at": 43000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "also when the second one's comes first, and after a relaunch",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true},
+        {"at": 15000, "answer": {"now": 1015000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "200m", "say": "Laia te espera a 200 metros.", "made": 1015000, "expires": 1075000, "valid": 30, "near": "Laia · izquierda"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Laia te espera a 200 metros."},
+        {"at": 18000, "ended": true},
+        {"at": 30000, "relaunch": true, "answer": {"now": 1030000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 1, "k": "50m", "say": "Laia te espera a 50 metros.", "made": 1030000, "expires": 1060000, "valid": 10, "near": "Laia · izquierda"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Laia te espera a 50 metros."},
+        {"at": 33000, "ended": true, "says": null},
+        {"at": 94999, "says": null},
+        {"at": 95000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "a warning at 50 m that would be late at the end of a cheer stops it, and the cheer sounds again, whole",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true, "cut": false},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1010000, "expires": 1040000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "cut": true, "cheers": [], "fetch": [], "says": "Marta te espera a 50 metros."},
+        {"at": 13000, "ended": true, "says": null},
+        {"at": 29999, "says": null},
+        {"at": 30000, "says": "Ánimo de Pau."},
+        {"at": 32000, "began": true},
+        {"at": 47000, "ended": true, "cheers": [[7, 1, 30000]], "says": null}
+      ]
+    },
+    {
+      "name": "a cheer that ends in time for it goes on",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 11999, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1010000, "expires": 1040000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 11999, "made": 1002000, "test": false, "heard": false}]}, "cut": false, "says": null},
+        {"at": 19200, "ended": true, "cheers": [[7, 1, 5000]], "says": "Marta te espera a 50 metros."}
+      ]
+    },
+    {
+      "name": "and one that would end in its last second does not",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 12000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1010000, "expires": 1040000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 12000, "made": 1002000, "test": false, "heard": false}]}, "cut": true, "says": "Marta te espera a 50 metros."}
+      ]
+    },
+    {
+      "name": "a cheer that is only being announced stops for it, short as it may be, and it does not count as a try",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "answer": {"now": 1006000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1006000, "expires": 1036000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "cut": true, "says": "Marta te espera a 50 metros."},
+        {"at": 9000, "ended": true, "says": "Ánimo de Pau."},
+        {"at": 10000, "failed": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 11000, "failed": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 12000, "failed": true, "cheers": [[7, 3, null]], "says": null}
+      ]
+    },
+    {
+      "name": "no other message stops a cheer",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "answer": {"now": 1006000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: para.", "made": 1006000, "expires": 1606000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "cut": false},
+        {"at": 7000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 44, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1010000, "expires": 1070000, "valid": 30, "near": "Marta · derecha"}, {"id": 44, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1010000, "expires": 1100000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "cut": false, "says": null},
+        {"at": 22000, "ended": true, "says": "Tu copiloto: para."}
+      ]
+    },
+    {
+      "name": "nor does that warning stop another message, nor one that is late already a cheer",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: para.", "made": 1005000, "expires": 1605000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Tu copiloto: para."},
+        {"at": 5000, "began": true},
+        {"at": 6000, "answer": {"now": 1006000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1006000, "expires": 1036000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "cut": false},
+        {"at": 16000, "ended": true, "says": "Ánimo de Pau.", "reports": [[42, 1, 0], [43, 2, null]]},
+        {"at": 18000, "began": true},
+        {"at": 20000, "answer": {"now": 1020000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 1, "k": "50m", "say": "Laia te espera a 50 metros.", "made": 1020000, "expires": 1050000, "valid": 10, "near": "Laia · izquierda"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}},
+        {"at": 30000, "cut": false}
+      ]
+    },
+    {
+      "name": "in silence nothing of it is said, and it stops nothing",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true, "mute": 5},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1010000, "expires": 1040000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "cut": false, "reports": [[42, 4, null]]}
+      ]
+    },
+    {
+      "name": "the app is closed after stopping a cheer for it: the cheer is not lost",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1010000, "expires": 1040000, "valid": 10, "near": "Marta · derecha"}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "cut": true},
+        {"at": 12000, "relaunch": true, "cheers": [], "answer": {"now": 1012000, "last": 42, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 50 metros."},
+        {"at": 15000, "ended": true, "says": null},
+        {"at": 30000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "one that is taken away while it sounds, and stops, does not come back",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 15000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1010000, "expires": 1040000, "valid": 10, "near": "Marta · derecha"}], "cheers": []}, "cut": true, "says": "Marta te espera a 50 metros."},
+        {"at": 13000, "ended": true, "cheers": []},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
       "name": "the wait is the same when the voice was silenced",
       "steps": [
         {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},

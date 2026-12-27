@@ -13,6 +13,8 @@ struct Message: Equatable {
   let expires: Int
   /// Seconds it is worth saying after it arrives; 0: until it expires.
   let valid: Int
+  /// Who waits and on which side: the same in the two warnings of one wait. Nil when the server does not say.
+  var near: String?
 }
 
 /// A voice cheer as the server offers it: `say` goes before its sound, which lasts `ms`. The server's list is the
@@ -123,8 +125,20 @@ final class RaceRules {
   private struct Current {
     let speech: Speech
     let waiting: Waiting?
-    var begun = false
+    var begunAt: Int?
     var lag: Int?
+    var begun: Bool { begunAt != nil }
+  }
+
+  private struct Hold {
+    let until: Int
+    let near: String?
+
+    var json: [String: Any] {
+      var all: [String: Any] = ["until": until]
+      all["near"] = near
+      return all
+    }
   }
 
   /// The last id that was dealt with, also while waiting for a race; nil when no answer has said it yet.
@@ -149,7 +163,7 @@ final class RaceRules {
   private var cheerReports: [Report] = []
   private var cheerEndedAt: Int?
   /// Until when no cheer begins, one for each person who waits at 200 m.
-  private var holds: [Int] = []
+  private var holds: [Hold] = []
   /// Server time minus the phone's time since boot, or nil before the first answer.
   private var offset: Int?
   private var answeredAt: Int
@@ -241,10 +255,13 @@ final class RaceRules {
   }
 
   private func arrived(_ message: Message, at: Int, now: Int) {
-    // The warning at 50 m is the oldest one's, also when he is slow and its wait is over. It goes before any cheer by itself.
-    holds.removeAll { at - $0 >= Self.holdMs }
-    if message.k == Self.near200 { holds.append(at + Self.holdMs) }
-    if message.k == Self.near50, !holds.isEmpty { holds.removeFirst() }
+    // The warning at 50 m ends the wait of whoever it is about; if that is not known, the oldest one's, also when he is
+    // slow and it is over. It goes before any cheer by itself.
+    holds.removeAll { at - $0.until >= Self.holdMs }
+    if message.k == Self.near200 { holds.append(Hold(until: at + Self.holdMs, near: message.near)) }
+    if message.k == Self.near50, let own = holds.firstIndex(where: { message.near == nil || $0.near == message.near }) {
+      holds.remove(at: own)
+    }
     if mutedFor(at: at) > 0 { return report(message, Self.muted) }
     // After a stretch without coverage only the latest km is worth saying.
     if message.p == Self.auto, let kind = message.k {
@@ -275,7 +292,7 @@ final class RaceRules {
 
   /// The cheer whose turn it is, if enough has passed since the last one and nobody is about to be near.
   private func nextCheer(_ at: Int) -> Cheer? {
-    if holds.contains(where: { at < $0 }) { return nil }
+    if holds.contains(where: { at < $0.until }) { return nil }
     if let ended = cheerEndedAt, at - ended < Self.cheerGapMs { return nil }
     return cheers.first { !$0.test && here.contains($0.id) && !cheersDone.contains($0.id) }
   }
@@ -311,7 +328,7 @@ final class RaceRules {
   /// It starts to sound: of a cheer, the recording, and not who it is of. Its delay is counted here.
   func began(at: Int) {
     guard let now = current, !now.begun else { return }
-    current?.begun = true
+    current?.begunAt = at
     if let cheer = now.speech.cheer {
       cheersDone.insert(cheer.id)
       cheerTries[cheer.id] = nil
@@ -355,6 +372,22 @@ final class RaceRules {
   func stopped(at: Int) {
     guard let now = current, !now.begun, let cheer = now.speech.cheer else { return failed(at: at) }
     cheerTries[cheer.id, default: 0] -= 1
+    current = nil
+  }
+
+  /// Whether the cheer that sounds has to stop now: somebody waits at 50 m, and at its end it would be too late to say so.
+  /// It gives way to nothing else. One that is only being announced loses nothing, and stops always.
+  func givesWay(at: Int) -> Bool {
+    guard let now = current, let cheer = now.speech.cheer, let server = serverTime(at: at) else { return false }
+    let end = now.begunAt.flatMap { serverTime(at: $0) }.map { $0 + cheer.ms + Self.cheerEndMs }
+    return waiting.contains { $0.message.k == Self.near50 && server < $0.until && (end ?? $0.until) >= $0.until }
+  }
+
+  /// It has given way. Most of it was still to sound, so it waits for its turn again, and sounds whole.
+  func cut(at: Int) {
+    guard let now = current, now.begun, let cheer = now.speech.cheer else { return stopped(at: at) }
+    cheersDone.remove(cheer.id)
+    cheerEndedAt = at
     current = nil
   }
 
@@ -508,7 +541,7 @@ final class RaceRules {
       "cheersDone": Array(cheersDone),
       "cheerReports": cheerReports.map(\.json),
       "cheerTries": cheerTries.sorted { $0.key < $1.key }.map { [$0.key, $0.value] },
-      "holds": holds,
+      "holds": holds.map(\.json),
     ]
     if let now = current, now.begun { all["cheer"] = now.speech.cheer?.id }
     all["cheerEndedAt"] = cheerEndedAt
@@ -555,7 +588,9 @@ final class RaceRules {
     for one in saved["cheerTries"] as? [[NSNumber]] ?? [] where one.count == 2 { cheerTries[one[0].intValue] = one[1].intValue }
     // The app has died in the last of them: it may be what kills it.
     for id in cheerTries.filter({ $0.value >= Self.mostTries }).keys.sorted() { giveUp(id) }
-    holds = (saved["holds"] as? [NSNumber] ?? []).map(\.intValue).filter { $0 - at <= Self.holdMs }
+    holds = (saved["holds"] as? [[String: Any]] ?? [])
+      .compactMap { one in one.int("until").map { Hold(until: $0, near: one["near"] as? String) } }
+      .filter { $0.until - at <= Self.holdMs }
   }
 
   private static let copilot = 0
@@ -581,6 +616,8 @@ final class RaceRules {
   private static let cheerGapMs = 20_000
   /// From the warning at 200 m to the one at 50, at 10:00 the kilometre.
   private static let holdMs = 90_000
+  /// What a player may take over the length of a recording, and the voice to begin after it.
+  private static let cheerEndMs = 1_000
   /// The server takes 200 at a time and forgets the rest.
   private static let batchSize = 100
 
@@ -620,12 +657,13 @@ extension Message {
       let made = json.int("made"),
       let expires = json.int("expires")
     else { return nil }
-    self.init(id: id, p: p, k: json["k"] as? String, say: say, made: made, expires: expires, valid: json.int("valid") ?? 0)
+    self.init(id: id, p: p, k: json["k"] as? String, say: say, made: made, expires: expires, valid: json.int("valid") ?? 0, near: json["near"] as? String)
   }
 
   var json: [String: Any] {
     var all: [String: Any] = ["id": id, "p": p, "say": say, "made": made, "expires": expires, "valid": valid]
     all["k"] = k
+    all["near"] = near
     return all
   }
 }

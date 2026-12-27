@@ -16,7 +16,7 @@ interface Props {
   onDetails: () => void;
   onShare: (() => void) | null;
   /** A link with another code has been opened, and he is asked before it takes the place of this one. */
-  question: { text: string; onYes: () => void; onNo: () => void } | null;
+  question: { text: string; busy: boolean; onYes: () => void; onNo: () => void } | null;
 }
 
 /** How often the server is told that this phone is linked and waiting. */
@@ -54,12 +54,12 @@ export function BeforeScreen({ status, session, onStart, onUnlink, onDetails, on
 
   return (
     // The question comes from outside, at the top: with the list scrolled down it would not be seen.
-    <Page key={question ? "asked" : "list"}>
+    <Page key={question ? "asked" : "list"} foot={leaving}>
       <View>
         <Say as="h" accessibilityRole="header">Antes de salir</Say>
         <Say as="sub">{session.startAt === null ? session.label : `${session.label} · sales a las ${hour(session.startAt)}`}</Say>
       </View>
-      {question && <Question text={question.text} no="No" yes="Enlazar" onNo={question.onNo} onYes={question.onYes} />}
+      {question && <Question text={question.text} no="No" yes={question.busy ? "Enlazando…" : "Enlazar"} onNo={question.onNo} onYes={question.onYes} />}
       <Card tight>
         {checklist(status, checks, heard).map((row, at) => (
           <CheckRow key={row.title} row={row} first={at === 0}>

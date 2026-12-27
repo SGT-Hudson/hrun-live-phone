@@ -207,7 +207,8 @@ function cheersOf(entries: Entry[], clock: (at: number) => number | null): Cheer
       made,
       lengthMs: num(own.find(({ e }) => e === "cheer")?.ms) ?? 0,
       broughtMs: after(own.find(({ e, ok }) => e === "sound" && ok === true)),
-      startedMs: after(own.find(({ e }) => e === "play")),
+      // The last time: one that gave way to somebody at 50 m sounded whole later.
+      startedMs: after(own.findLast(({ e }) => e === "play")),
       fate: FATES[num(own.find(({ e }) => e === "done")?.state) ?? -1] ?? "lost",
       why: [...new Set(own.flatMap(({ e, ok, why }) => ((e === "sound" && ok === false) || e === "playfail" || e === "sayfail" ? [String(why)] : [])))],
     };

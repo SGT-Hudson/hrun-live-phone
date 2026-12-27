@@ -131,6 +131,15 @@ test("the voice cheers are told apart from the messages", () => {
   assert.doesNotMatch(writeReport(new Phone().start().quiet(0, MINUTE).stop(MINUTE).log), /ánimo/i);
 });
 
+test("a cheer that gave way to somebody at 50 m is told by when it sounded whole", () => {
+  const at = (seconds: number) => MINUTE + seconds * SECOND;
+  const phone = new Phone().start().quiet(0, 3 * MINUTE).write(at(1), "cheer", { cheer: 7, made: START + MINUTE, ms: 15_000, s: START + at(1) })
+    .write(at(2), "sound", { cheer: 7, ok: true, ms: 300, bytes: 40_000 }).write(at(5), "play", { cheer: 7, s: START + at(5) })
+    .write(at(8), "playfail", { cheer: 7, why: "somebody at 50 m", started: true }).write(at(30), "play", { cheer: 7, s: START + at(30) })
+    .write(at(45), "played", { cheer: 7, ms: 15_000, s: START + at(45) }).write(at(45), "done", { cheer: 7, state: 1 }).stop(3 * MINUTE);
+  assert.match(writeReport(phone.log), /- 7 \(15 s\), grabado a las 08:31:00: bajado 2 s, sonó 30 s \(somebody at 50 m\)\n/);
+});
+
 test("a phone that closes the app and brings it back", () => {
   const phone = new Phone().start().quiet(0, 2 * MINUTE).write(4 * MINUTE, "restart", { exit: 3, detail: "" }).quiet(4 * MINUTE, 6 * MINUTE).stop(6 * MINUTE);
   const { closed, silences, stopped, ended } = phone.summary();

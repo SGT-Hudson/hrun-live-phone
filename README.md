@@ -72,7 +72,7 @@ earlier one of its kind; `expires` and `valid` drop what is late; the copilot's 
 the phone's own speaker are silence, not delay; three minutes without an answer are said once per cut. The cases say the rest.
 
 **The voice cheers** come after everything else, and never two within 20 s of each other. The voice says «Ánimo de Pau.» and
-the recording follows; for the music it is one thing. A message that arrives waits until it ends. What for a message is
+the recording follows; for the music it is one thing. A message that arrives waits until it ends, but for one kind (below). What for a message is
 silence, for a cheer is waiting: with «Silenciar», without headphones or without coverage it is kept, until the finish. Each answer
 brings the whole list: one that is no longer in it is forgotten and its file deleted. A cheer is announced only when its file is
 on the phone and the player has opened it, away from the main thread and in 5 s at most. If the headphones go in the middle it stops,
@@ -80,8 +80,13 @@ because it is somebody's voice on the phone's own speaker; «Silenciar» in the 
 repeats the last message, never a cheer.
 
 None begins in the 90 s after a warning that somebody waits at 200 m: the one at 50 m is worth 10 s, and a cheer would take its place.
-The wait ends as soon as that one is said or is late. A cheer that sounds already is not cut. The server tells the two warnings
-apart in `k`: `200m` and `50m`.
+The wait ends as soon as that one is said or is late. The server tells the two warnings apart in `k`, `200m` and `50m`, and whose they are in
+`near`: with two people waiting, each 50 m one ends its own wait (without `near`, from an older server, the oldest one).
+
+A 50 m warning can come with a cheer on: with no 200 m one before it, or with one that came when the cheer had begun. It is the only
+thing that stops a cheer, and only if it would be late at its end. The cheer waits for its turn again, 20 s at least, and sounds whole:
+what had sounded is heard twice, but nothing of it is lost and nobody is told that it was heard when it was not. One that is only being
+announced stops always, and does not count as a try.
 
 Each try of a cheer is counted and saved before its file is opened, so one that closes the app is left at the third, and told as 3. The
 headphones, «Silenciar» or a call that stop it while it is announced are not a try: it waits. Another app that takes the audio then is one, or
@@ -162,7 +167,7 @@ boot, `s` the server's time. It carries no words of any message, no name, no key
 | `msg`, `say`, `said`, `sayfail` | A message: arrived, starts to sound, finished, failed. `what` tells a repeat and the phone's own phrases apart. On the iPhone in B and C, `say` carries `format`, and `sayfail` how far it got |
 | `done` | What the server is told of a message (`id`): 1 said, 2 dropped, 3 the voice failed, 4 in silence; and `lag`. Of a cheer (`cheer`): 1 heard, 3 it could not be heard, 4 in silence until the end |
 | `cheer`, `sound` | A cheer is in the list for the first time; its file has come whole (`ms` is the last piece), or a piece has not and why. `bytes`: what is here |
-| `play`, `played`, `playfail` | The recording of a cheer: starts, finished (`ms`), failed or stopped halfway. Before it, `say` and `said` with `cheer` are its announcement |
+| `play`, `played`, `playfail` | The recording of a cheer: starts, finished (`ms`), failed or stopped halfway (`somebody at 50 m`: for a warning that could not wait; it sounds again). Before it, `say` and `said` with `cheer` are its announcement |
 | `tap` | «Repetir» and «Silenciar» |
 | `asleep`, `gap` | The app did nothing, or got no answer, for 10 s more than the pause between calls. `cpu` is how much of it the processor was suspended |
 | `bat` | Every minute. `slept` is how long the processor has been suspended since boot; `fixes`, how many locations came |

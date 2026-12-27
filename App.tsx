@@ -10,7 +10,7 @@ import { DetailsScreen } from "./src/details-screen.tsx";
 import { LinkScreen } from "./src/link-screen.tsx";
 import { pair, PAIR_ERRORS } from "./src/pair.ts";
 import { RaceScreen } from "./src/race-screen.tsx";
-import { onLink, screenOf, UNLINKED } from "./src/screen.ts";
+import { ENDED, onLink, screenOf } from "./src/screen.ts";
 import { nameOf, readSession } from "./src/session.ts";
 import { shareReport } from "./src/share.ts";
 import { Button, Page, Push, Say } from "./src/ui.tsx";
@@ -106,7 +106,7 @@ function Screens() {
     return <RaceScreen status={status} session={session} onDetails={() => setDetails(true)} onStop={() => then(Race.stop())} />;
   }
   if (screen === "link" || session === null) {
-    const notice = error ?? (status.ended === "unlinked" ? UNLINKED : null);
+    const notice = error ?? (status.ended && ENDED[status.ended]);
     const write = (typed: string) => {
       setCode(typed);
       setError(null);
@@ -133,6 +133,7 @@ function Screens() {
       onDetails={() => setDetails(true)}
       onShare={share}
       question={offered === null ? null : {
+        busy,
         text: error ?? `Este móvil ya está enlazado con ${nameOf(session)}. ¿Enlazarlo con el código ${showCode(offered)}?`,
         onNo: () => {
           setOffered(null);

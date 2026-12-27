@@ -26,16 +26,18 @@ export function Page({ children, foot = false }: { children: ReactNode; foot?: b
   const { top, bottom } = useSafeAreaInsets();
   const scroll = useRef<ScrollViewInstance>(null);
   return (
-    <ScrollView
-      ref={scroll}
-      onContentSizeChange={() => foot && scroll.current?.scrollToEnd()}
-      style={styles.page}
-      contentContainerStyle={[styles.content, { paddingTop: top + 20, paddingBottom: bottom + 18 }]}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
-      {children}
-    </ScrollView>
+    // The clock and the battery have their own strip: what is scrolled does not go under them.
+    <View style={[styles.page, { paddingTop: top }]}>
+      <ScrollView
+        ref={scroll}
+        onContentSizeChange={() => foot && scroll.current?.scrollToEnd()}
+        contentContainerStyle={[styles.content, { paddingTop: 20, paddingBottom: bottom + 18 }]}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 

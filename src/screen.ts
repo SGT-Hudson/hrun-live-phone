@@ -48,5 +48,5 @@ export function raceState({ silentMs, answeredAgoMs, output, voiceFails }: Pick<
   return { wrong: false, title: "Escuchando", detail: answer };
 }
 
-/** Said on «Enlazar» when it was the server who ended the link. */
-export const UNLINKED = "Este móvil ya no está enlazado.";
+/** Said on «Enlazar» when it was the server who ended the link: the same as aloud (`over` in `RaceService.kt` and `RaceRunner.swift`). */
+export const ENDED = { unlinked: "Este móvil ya no está enlazado.", over: "Esta carrera ya está cerrada." } as const;
