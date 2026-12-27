@@ -7,10 +7,19 @@ import org.json.JSONObject
  * A message as the server sends it, already a sentence. Times are the server's, in milliseconds.
  *
  * @param p whose turn it is: the copilot's (0), then who waits by the road (1), then the automatic ones (2).
- * @param k what an automatic one is about: km, point or pace; null when it is not known.
+ * @param k what an automatic one is about: km, point or pace. Of who waits, which of the two warnings it is: 200m or 50m. Null when it is not known.
  * @param valid seconds it is worth saying after it arrives; 0: until it expires.
  */
 data class Message(val id: Long, val p: Int, val k: String?, val say: String, val made: Long, val expires: Long, val valid: Long)
+
+/**
+ * A voice cheer as the server offers it: [say] goes before its sound, which lasts [ms]. The server's list is the whole
+ * of what may sound now, and not only the new ones.
+ *
+ * @param test one from before the start, which only sounds by hand, in «Antes de salir».
+ * @param heard a test that has sounded already.
+ */
+data class Cheer(val id: Long, val who: String, val say: String, val ms: Long, val made: Long, val test: Boolean, val heard: Boolean)
 
 /** What the server answers. The words that only the phone can finish or say come in it, so that changing them needs no other app. */
 class Answer(
@@ -21,9 +30,11 @@ class Answer(
   val net: List<String>?,
   val session: String?,
   val messages: List<Message>,
+  /** Null when the server failed at them, or knows of none: nothing changes. */
+  val cheers: List<Cheer>? = null,
 ) {
   companion object {
-    /** Throws when it is not an answer. A message that cannot be read is left out: the others matter more. */
+    /** Throws when it is not an answer. A message or a cheer that cannot be read is left out: the others matter more. */
     fun of(json: JSONObject): Answer {
       val all = json.getJSONArray("msgs")
       return Answer(
@@ -34,6 +45,7 @@ class Answer(
         net = json.pair("net"),
         session = json.optJSONObject("session")?.toString(),
         messages = (0 until all.length()).mapNotNull { index -> all.optJSONObject(index)?.let(::messageOf) },
+        cheers = json.optJSONArray("cheers")?.let { json.objects("cheers").mapNotNull(::cheerOf).sortedBy(Cheer::id) },
       )
     }
 
@@ -42,16 +54,22 @@ class Answer(
   }
 }
 
-/** What has to sound now. [message] is null for the phone's own phrases about the connection. */
-class Speech(val what: What, val text: String, val message: Message?) {
-  enum class What { MESSAGE, REPEAT, OFFLINE, BACK }
+/** What has to sound now. [message] is null for the phone's own phrases about the connection, and for a [cheer], whose sound goes after [text]. */
+class Speech(val what: What, val text: String, val message: Message?, val cheer: Cheer? = null) {
+  enum class What { MESSAGE, REPEAT, OFFLINE, BACK, CHEER }
 }
 
-/** What was done with a message: 1 said, 2 dropped before its turn, 3 the voice failed, 4 muted. */
+/**
+ * What was done with a message: 1 said, 2 dropped before its turn, 3 the voice failed, 4 muted. Or with a cheer: 1 it sounded,
+ * 3 it could not be heard, 4 silenced until the race ended; the server knows by itself which ones were not in time.
+ */
 data class Report(val id: Long, val state: Int, val lag: Long?) {
   /** As it goes in a call and in what is saved. */
   fun json(): JSONArray = JSONArray(listOf(id, state, lag ?: JSONObject.NULL))
 }
+
+/** What a call carries of what was done. */
+class Told(val reports: List<Report>, val cheers: List<Report>)
 
 /** The last message that sounded, for the screen and for «Repetir el último». [at] is the server's time. */
 data class Last(val message: Message, val text: String, val at: Long)
@@ -64,10 +82,13 @@ data class Last(val message: Message, val text: String, val at: Long)
  * call that may change it and before anything sounds: after a crash a message may be lost, but it is
  * never said twice, and the server is told.
  *
+ * The voice cheers follow the web's `src/lib/phone-cheers.ts`. They come after everything else, and there what counts is the
+ * recording: one that was only announced has not been heard.
+ *
  * @param saved what an earlier process left, when the race goes on after the app was closed.
- * @param onReport what became of each message, as it is known: for the log.
+ * @param onReport what became of each message, or of each cheer, as it is known: for the log.
  */
-class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Report) -> Unit = {}) {
+class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Report, isCheer: Boolean) -> Unit = { _, _ -> }) {
   private class Waiting(val message: Message, val until: Long, val tries: Int = 0)
 
   private class Current(val speech: Speech, val waiting: Waiting?, var begun: Boolean = false, var lag: Long? = null)
@@ -88,6 +109,25 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
   private val reports = mutableListOf<Report>()
   private var current: Current? = null
   private var repeatAsked = false
+
+  /**
+   * The server's last list, in order; the ones whose sound is on the phone; and how many times each has been tried and has not
+   * sounded, counted before the try: its file may take the app down with it.
+   */
+  private var cheers = listOf<Cheer>()
+  private val here = mutableSetOf<Long>()
+  private val cheerTries = mutableMapOf<Long, Int>()
+
+  /** They never sound again, whatever an answer that comes late says. */
+  private val cheersDone = mutableSetOf<Long>()
+  private val cheerReports = mutableListOf<Report>()
+  private var cheerEndedAt: Long? = null
+
+  /**
+   * Until when no cheer begins, one for each person who waits at 200 m: the warning at 50 m is worth ten seconds, and a long
+   * cheer would take them.
+   */
+  private val holds = mutableListOf<Long>()
 
   /** Server time minus the phone's time since boot, or null before the first answer. */
   private var offset: Long? = null
@@ -137,9 +177,42 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     }
     // Also past what is not for the voice, and past what could not be read.
     since = maxOf(from ?: 0, answer.last, answer.messages.maxOfOrNull { it.id }.takeIf { from != null } ?: 0)
+
+    answer.cheers?.let { list ->
+      cheers = list
+      here.retainAll(list.map { it.id }.toSet())
+    }
   }
 
+  /** The cheers whose sound is still to be asked for. */
+  fun toFetch(): List<Cheer> = cheers.filter { !it.test && it.id !in here && it.id !in cheersDone }
+
+  /** The sound of a cheer is on the phone. */
+  fun fetched(id: Long) {
+    if (cheers.any { it.id == id }) here += id
+  }
+
+  /** The server has the sound no more: somebody took it away. */
+  fun gone(id: Long) {
+    cheers = cheers.filter { it.id != id }
+  }
+
+  /** Its sound can never be on the phone: it is longer than any that the server lets through. */
+  fun unusable(id: Long) = giveUp(id)
+
+  /** The cheers whose sound is of some use on the phone. */
+  fun kept(): Set<Long> = (cheers.filter { !it.test && it.id !in cheersDone }.map { it.id } + listOfNotNull(current?.speech?.cheer?.id)).toSet()
+
+  /** He has played a test before the start. Without a delay, for the server it is now. */
+  fun tested(id: Long) = reportCheer(id, SAID)
+
   private fun arrived(message: Message, at: Long, now: Long) {
+    // The warning at 50 m is the oldest one's, also when he is slow and its minute is over. It goes before any cheer by itself.
+    holds.removeAll { at - it >= HOLD_MS }
+    when (message.k) {
+      NEAR_200 -> holds += at + HOLD_MS
+      NEAR_50 -> holds.removeFirstOrNull()
+    }
     if (mutedFor(at) > 0) return report(message, MUTED)
     // After a stretch without coverage only the latest km is worth saying.
     if (message.p == AUTO && message.k != null) drop(DROPPED) { it.message.p == AUTO && it.message.k == message.k }
@@ -157,10 +230,18 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     val server = serverTime(at) ?: return false
     drop(DROPPED) { server >= it.until }
     if (quiet) drop(MUTED) { true }
-    return waiting.isNotEmpty()
+    return waiting.isNotEmpty() || (!quiet && nextCheer(at) != null)
   }
 
-  /** The next thing to say, which is then the current one until [ended] or [failed]. */
+  /** The cheer whose turn it is, if enough has passed since the last one and nobody is about to be near. */
+  private fun nextCheer(at: Long): Cheer? {
+    if (holds.any { at < it }) return null
+    val ended = cheerEndedAt
+    if (ended != null && at - ended < CHEER_GAP_MS) return null
+    return cheers.firstOrNull { !it.test && it.id in here && it.id !in cheersDone }
+  }
+
+  /** The next thing to say, which is then the current one until [ended] or [failed]. A cheer, only when there is nothing else. */
   fun next(at: Long, speaker: Boolean): Speech? {
     if (!ready(at, speaker)) return null
     val again = last
@@ -178,21 +259,32 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
         toldOfflineAt = at
         Speech(Speech.What.OFFLINE, net[0], null) to null
       }
-      else -> {
+      waiting.isNotEmpty() -> {
         val first = waiting.minWith(compareBy({ it.message.p }, { it.message.id }))
         waiting -= first
         Speech(Speech.What.MESSAGE, textOf(first.message, at), first.message) to first
+      }
+      else -> {
+        val cheer = nextCheer(at) ?: return null
+        cheerTries[cheer.id] = triesOf(cheer) + 1
+        Speech(Speech.What.CHEER, cheer.say, null, cheer) to null
       }
     }
     current = Current(speech, from)
     return speech
   }
 
-  /** It starts to sound. Its delay is counted here. */
+  /** It starts to sound: of a cheer, the recording, and not who it is of. Its delay is counted here. */
   fun began(at: Long) {
     val now = current ?: return
     if (now.begun) return
     now.begun = true
+    now.speech.cheer?.let { cheer ->
+      cheersDone += cheer.id
+      cheerTries -= cheer.id
+      now.lag = serverTime(at)?.let { maxOf(0, it - cheer.made) }
+      return
+    }
     val message = now.waiting?.message ?: return
     val server = serverTime(at) ?: return
     now.lag = maxOf(0, server - message.made)
@@ -202,17 +294,43 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
   /** It sounded to the end. */
   fun ended(at: Long) {
     began(at)
-    current?.let { now -> now.waiting?.let { report(it.message, SAID, now.lag) } }
+    current?.let { now ->
+      now.waiting?.let { report(it.message, SAID, now.lag) }
+      now.speech.cheer?.let {
+        reportCheer(it.id, SAID, now.lag)
+        cheerEndedAt = at
+      }
+    }
     current = null
   }
 
-  /** The voice failed. It is tried again only while nothing of the message can have been heard. */
-  fun failed() {
+  /** The voice failed, or the recording. It is tried again only while nothing of the message, or of the recording, can have been heard. */
+  fun failed(at: Long) {
     val now = current ?: return
     current = null
+    now.speech.cheer?.let { cheer ->
+      if (!now.begun && triesOf(cheer) < MOST_TRIES) return
+      cheerEndedAt = at
+      return giveUp(cheer.id)
+    }
     val from = now.waiting ?: return
     if (now.begun || from.tries + 1 >= MOST_TRIES) return report(from.message, FAILED)
     waiting += Waiting(from.message, from.until, from.tries + 1)
+  }
+
+  /** The headphones, «Silenciar» or a call have stopped it. A cheer that was only being announced is as if it had not been tried. */
+  fun stopped(at: Long) {
+    val cheer = current?.takeIf { !it.begun }?.speech?.cheer ?: return failed(at)
+    cheerTries[cheer.id] = triesOf(cheer) - 1
+    current = null
+  }
+
+  private fun triesOf(cheer: Cheer): Int = cheerTries[cheer.id] ?: 0
+
+  private fun giveUp(cheer: Long) {
+    cheersDone += cheer
+    cheerTries -= cheer
+    reportCheer(cheer, FAILED)
   }
 
   // --- what the runner asks for ---
@@ -223,7 +341,7 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     return repeatAsked
   }
 
-  /** «Silenciar»: what waits and what arrives meanwhile is never said afterwards. */
+  /** «Silenciar»: what waits and what arrives meanwhile is never said afterwards. The cheers do wait. */
   fun mute(at: Long, ms: Long) {
     mutedUntil = at + ms
     muteMs = ms
@@ -237,28 +355,51 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
   /** How much of the silence is left. */
   fun mutedFor(at: Long): Long = maxOf(0, mutedUntil - at)
 
-  /** «Terminar»: what was left unsaid is his own silence. */
-  fun finish() {
-    current?.waiting?.let { report(it.message, MUTED) }
+  /**
+   * «Terminar»: what was left unsaid is his own silence. Of the cheers, only if the voice was silenced: the server gives the
+   * others again if he begins once more, and counts them as not in time at the finish.
+   */
+  fun finish(at: Long) {
+    current?.let { now ->
+      now.waiting?.let { report(it.message, MUTED) }
+      now.speech.cheer?.takeIf { now.begun }?.let { reportCheer(it.id, SAID, now.lag) }
+    }
     current = null
+    if (mutedFor(at) > 0) {
+      for (one in cheers.filter { !it.test && it.id !in cheersDone }) {
+        cheersDone += one.id
+        reportCheer(one.id, MUTED)
+      }
+    }
+    cheers = emptyList()
     repeatAsked = false
     drop(MUTED) { true }
   }
 
   // --- what the server is told ---
 
-  /** The reports for the next call. [settled] with how many went forgets them, once the server has them or will never take them. */
-  fun batch(): List<Report> = reports.take(BATCH)
+  /** The reports for the next call. */
+  fun batch(): Told = Told(reports.take(BATCH), cheerReports.take(BATCH))
 
-  fun settled(count: Int) {
-    reports.subList(0, minOf(count, reports.size)).clear()
+  /** Forgets the reports that went in a call: the server has them, by its [answer], or will never take them. */
+  fun settled(told: Told, answer: Answer? = null) {
+    reports.subList(0, minOf(told.reports.size, reports.size)).clear()
+    // It failed at the cheers and holds nothing of them.
+    if (answer != null && answer.cheers == null) return
+    cheerReports.subList(0, minOf(told.cheers.size, cheerReports.size)).clear()
   }
 
   private fun report(message: Message, state: Int, lag: Long? = null) = report(Report(message.id, state, lag))
 
   private fun report(report: Report) {
     reports += report
-    onReport(report)
+    onReport(report, false)
+  }
+
+  private fun reportCheer(id: Long, state: Int, lag: Long? = null) {
+    val report = Report(id, state, lag)
+    cheerReports += report
+    onReport(report, true)
   }
 
   private fun drop(state: Int, which: (Waiting) -> Boolean) {
@@ -309,6 +450,13 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     .put("muteMs", muteMs)
     .put("late", JSONArray(late))
     .put("net", JSONArray(net))
+    // Not the list: the first answer brings it, and before it the server's hour is not known either.
+    .put("cheersDone", JSONArray(cheersDone))
+    .put("cheerReports", JSONArray(cheerReports.map { it.json() }))
+    .put("cheer", current?.takeIf { it.begun }?.speech?.cheer?.id)
+    .put("cheerEndedAt", cheerEndedAt)
+    .put("cheerTries", JSONArray(cheerTries.map { (id, tries) -> JSONArray(listOf(id, tries)) }))
+    .put("holds", JSONArray(holds))
 
   private fun restore(saved: JSONObject, at: Long) {
     since = saved.long("since")
@@ -319,11 +467,7 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
       val message = messageOf(one) ?: continue
       waiting += Waiting(message, one.getLong("until"), one.getInt("tries"))
     }
-    val told = saved.optJSONArray("reports") ?: JSONArray()
-    for (index in 0 until told.length()) {
-      val one = told.getJSONArray(index)
-      reports += Report(one.getLong(0), one.getInt(1), if (one.isNull(2)) null else one.getLong(2))
-    }
+    reports += saved.reports("reports")
     // Nobody knows how much of it was heard before the app died.
     saved.long("current")?.let { report(Report(it, FAILED, null)) }
     saved.optJSONObject("last")?.let { one ->
@@ -336,21 +480,57 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     mutedUntil = saved.optLong("mutedUntil").takeIf { it - at <= muteMs } ?: 0
     saved.optJSONArray("late")?.let { late = listOf(it.getString(0), it.getString(1)) }
     saved.optJSONArray("net")?.let { net = listOf(it.getString(0), it.getString(1)) }
+
+    saved.optJSONArray("cheersDone")?.let { done -> cheersDone += (0 until done.length()).map(done::getLong) }
+    cheerReports += saved.reports("cheerReports")
+    // After a restart of the phone it would be in the future.
+    cheerEndedAt = saved.long("cheerEndedAt")?.takeIf { it <= at }
+    saved.long("cheer")?.let {
+      reportCheer(it, FAILED)
+      cheerEndedAt = at
+    }
+    saved.optJSONArray("cheerTries")?.let { all ->
+      for (one in (0 until all.length()).map(all::getJSONArray)) cheerTries[one.getLong(0)] = one.getInt(1)
+    }
+    // The app has died in the last of them: it may be what kills it.
+    cheerTries.filterValues { it >= MOST_TRIES }.keys.sorted().forEach(::giveUp)
+    saved.optJSONArray("holds")?.let { all -> holds += (0 until all.length()).map(all::getLong).filter { it - at <= HOLD_MS } }
+  }
+
+  private fun JSONObject.reports(name: String): List<Report> {
+    val all = optJSONArray(name) ?: return emptyList()
+    return (0 until all.length()).map(all::getJSONArray).map { Report(it.getLong(0), it.getInt(1), if (it.isNull(2)) null else it.getLong(2)) }
   }
 
   companion object {
     /**
      * «Empezar»: what a new race starts from, given what was [saved] until then. It asks for what came after
      * the last answer even if the race begins without coverage. What the server has not been told of an
-     * earlier race still goes, and nothing else of it stays.
+     * earlier race still goes, a cheer that sounded in it does not sound again nor is one tried for ever, and nothing else of it stays.
      */
     fun begin(saved: JSONObject?, at: Long): JSONObject = JSONObject()
       .put("since", saved?.long("since"))
       .put("beganAt", at)
       .put("reports", saved?.optJSONArray("reports"))
+      .put("cheerReports", saved?.optJSONArray("cheerReports"))
+      .put("cheersDone", saved?.optJSONArray("cheersDone"))
+      .put("cheerTries", saved?.optJSONArray("cheerTries"))
+
+    /**
+     * What stays of [saved] when the link ends. If the same phone is linked again to the race, the server offers it the cheers
+     * it was never told about: it is told then, and they do not sound twice. Of another race it takes no notice.
+     */
+    fun unlinked(saved: JSONObject?): JSONObject? {
+      val untold = RaceRules(0, saved ?: return null).cheerReports
+      if (untold.isEmpty()) return null
+      return JSONObject().put("cheerReports", JSONArray(untold.map { it.json() })).put("cheersDone", JSONArray(untold.map { it.id }))
+    }
 
     private const val COPILOT = 0
     private const val AUTO = 2
+
+    private const val NEAR_200 = "200m"
+    private const val NEAR_50 = "50m"
 
     private const val SAID = 1
     private const val DROPPED = 2
@@ -365,6 +545,12 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     private const val OUTAGE_EVERY_MS = 600_000L
     private const val SLOW_ANSWER_MS = 2_000L
     private const val MOST_TRIES = 3
+
+    /** From the end of a cheer to the next one. */
+    private const val CHEER_GAP_MS = 20_000L
+
+    /** From the warning at 200 m to the one at 50, at 6:40 the kilometre. */
+    private const val HOLD_MS = 60_000L
 
     /** The server takes 200 at a time and forgets the rest. */
     private const val BATCH = 100
@@ -407,6 +593,18 @@ private fun messageOf(json: JSONObject): Message? {
     made = json.long("made") ?: return null,
     expires = json.long("expires") ?: return null,
     valid = json.long("valid") ?: 0,
+  )
+}
+
+private fun cheerOf(json: JSONObject): Cheer? {
+  return Cheer(
+    id = json.long("id") ?: return null,
+    who = json.opt("who") as? String ?: return null,
+    say = json.opt("say") as? String ?: return null,
+    ms = json.long("ms") ?: return null,
+    made = json.long("made") ?: return null,
+    test = json.optBoolean("test"),
+    heard = json.optBoolean("heard"),
   )
 }
 

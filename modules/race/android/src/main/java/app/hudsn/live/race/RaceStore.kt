@@ -105,9 +105,10 @@ class RaceStore(private val context: Context) {
   fun forget(why: String) = save { drop(why) }
 
   private fun SharedPreferences.Editor.drop(why: String?) {
+    CheerSounds(context).clear()
     remove("key")
     remove("session")
-    remove("rules")
+    putString("rules", RaceRules.unlinked(rules)?.toString())
     putBoolean("running", false)
     putString("ended", why)
   }
@@ -125,7 +126,10 @@ class RaceStore(private val context: Context) {
       ?.sortedByDescending { it.name }?.drop(LOGS - 1)?.forEach { it.delete() }
   }
 
-  fun end() = save { putBoolean("running", false) }
+  fun end() {
+    save { putBoolean("running", false) }
+    CheerSounds(context).clear()
+  }
 
   /** On the disk before going on: what comes next may be the voice. */
   private fun save(change: SharedPreferences.Editor.() -> Unit) = prefs.edit(commit = true, action = change)

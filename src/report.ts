@@ -36,6 +36,19 @@ export interface MessageRow {
   fate: Fate;
 }
 
+/** A voice cheer: `said` when its recording sounded. One that is `lost` waited until the end, or was taken away. */
+export interface CheerRow {
+  id: number;
+  made: number;
+  lengthMs: number;
+  /** From when it was recorded to each thing, or null when it did not happen. */
+  broughtMs: number | null;
+  startedMs: number | null;
+  fate: Fate;
+  /** What went wrong with it, once each. */
+  why: string[];
+}
+
 export interface Silence {
   at: number;
   ms: number;
@@ -53,6 +66,7 @@ export interface Summary {
   /** How many times the phone closed the app. */
   closed: number;
   messages: MessageRow[];
+  cheers: CheerRow[];
   /** How late the ones that were said began to sound. */
   late: { median: number; p90: number; most: number; over: number } | null;
   longestSilence: Silence | null;
@@ -115,6 +129,7 @@ export function summarise(entries: Entry[]): Summary | null {
     // The phone brought it back by itself, or he did by opening it: that one says both things.
     closed: of("restart").length,
     messages,
+    cheers: cheersOf(entries, clock),
     late: lateOf(messages),
     longestSilence: silences.reduce<Silence | null>((most, one) => (most && most.ms >= one.ms ? most : one), null),
     silences: silences.filter(({ ms }) => ms > GAP_MS),
@@ -173,6 +188,29 @@ function messagesOf(entries: Entry[]): MessageRow[] {
       music: own.some(({ e, music }) => e === "say" && music === true),
       fate: FATES[num(own.find(({ e }) => e === "done")?.state) ?? -1] ?? "lost",
     }];
+  });
+}
+
+/** Every cheer that the server offered, in order. */
+function cheersOf(entries: Entry[], clock: (at: number) => number | null): CheerRow[] {
+  const ids = [...new Set(entries.flatMap(({ e, cheer }) => (e === "cheer" && num(cheer) !== null ? [cheer as number] : [])))];
+  return ids.map((id) => {
+    // A race that the phone cut in two has it twice.
+    const own = entries.filter(({ cheer }) => cheer === id);
+    const made = num(own.find(({ e }) => e === "cheer")?.made) ?? 0;
+    const after = (entry: Entry | undefined) => {
+      const at = entry && (num(entry.s) ?? clock(entry.at));
+      return at == null ? null : Math.max(0, at - made);
+    };
+    return {
+      id,
+      made,
+      lengthMs: num(own.find(({ e }) => e === "cheer")?.ms) ?? 0,
+      broughtMs: after(own.find(({ e, ok }) => e === "sound" && ok === true)),
+      startedMs: after(own.find(({ e }) => e === "play")),
+      fate: FATES[num(own.find(({ e }) => e === "done")?.state) ?? -1] ?? "lost",
+      why: [...new Set(own.flatMap(({ e, ok, why }) => ((e === "sound" && ok === false) || e === "playfail" || e === "sayfail" ? [String(why)] : [])))],
+    };
   });
 }
 
@@ -349,7 +387,7 @@ export function writeReport(log: string, race: string | null = null): string {
   const entries = parseLog(log);
   const summary = summarise(entries);
   if (!summary) return "No hay ningún registro que contar.\n";
-  const { battery, late, longestSilence, stopped, messages } = summary;
+  const { battery, late, longestSilence, stopped, messages, cheers } = summary;
   const phone = entries.findLast(({ e }) => e === "phone");
   const voice = entries.findLast(({ e, ok }) => e === "voice" && ok === true);
   const places = [...new Set(entries.filter(({ e }) => e === "say").map(({ out }) => PLACES[String(out)] ?? String(out)))];
@@ -371,6 +409,7 @@ export function writeReport(log: string, race: string | null = null): string {
     `  la voz falló: ${fated(messages, "failed")}`,
     ...(fated(messages, "lost") > 0 ? [`  sin saber qué fue de ellos: ${fated(messages, "lost")}`] : []),
     `Retraso al empezar a sonar: ${late ? `${inSeconds(late.median)} lo normal, ${inSeconds(late.p90)} nueve de cada diez, ${inSeconds(late.most)} el que más` : "—"}`,
+    ...(cheers.length === 0 ? [] : [`Ánimos de voz: ${cheers.filter(({ fate }) => fate === "said").length} de ${cheers.length} sonaron`]),
     `Mayor silencio del servidor: ${longestSilence ? `${duration(longestSilence.ms)}, desde las ${hour(longestSilence.at)}` : "—"}`,
     `App cerrada por el móvil: ${summary.closed === 0 ? "nunca" : times(summary.closed)}`,
     `App parada más de 25 s: ${stopped.times === 0 ? "nunca" : `${times(stopped.times)}, ${duration(stopped.ms)} en total, la más larga de ${duration(stopped.longestMs)}`}`,
@@ -383,6 +422,7 @@ export function writeReport(log: string, race: string | null = null): string {
     ...section("AVISOS", summary.warnings.map((text) => `- ${text}`)),
     ...section("SILENCIOS DE MÁS DE 25 S", summary.silences.map(({ at, ms, why }) => `- ${hour(at)}, ${duration(ms)}: ${why}`)),
     ...section("MENSAJES (lo que pasó desde que se creó cada uno)", messages.map(messageLine)),
+    ...section("ÁNIMOS DE VOZ (lo que pasó desde que se grabó cada uno)", cheers.map(cheerLine)),
     ...section("REGISTRO COMPLETO", [log.trimEnd()]),
     "",
   ];
@@ -411,6 +451,19 @@ function messageLine({ id, made, receivedMs, startedMs, finishedMs, music, who, 
   if (fate !== "said") return `${start}, ${UNSAID[fate]}`;
   const late = startedMs !== null && startedMs > LATE_MS ? "  << TARDE" : "";
   return `${start}, empezó ${inSeconds(startedMs)}, acabó ${inSeconds(finishedMs)}, ${music ? "con" : "sin"} música${late}`;
+}
+
+const UNHEARD: Record<Exclude<Fate, "said">, string> = {
+  dropped: "no llegó a tiempo",
+  muted: "en silencio hasta el final",
+  failed: "NO SE PUDO OÍR",
+  lost: "no sonó: lo quitaron, o la carrera acabó antes",
+};
+
+function cheerLine({ id, made, lengthMs, broughtMs, startedMs, fate, why }: CheerRow): string {
+  const brought = broughtMs === null ? "sin bajar" : `bajado ${inSeconds(broughtMs)}`;
+  const end = fate === "said" ? `sonó ${inSeconds(startedMs)}` : UNHEARD[fate];
+  return `- ${id} (${inSeconds(lengthMs)}), grabado a las ${hour(made)}: ${brought}, ${end}${why.length > 0 ? ` (${why.join(", ")})` : ""}`;
 }
 
 /** What of the report fits on the phone's own screen: all but the log. */

@@ -112,3 +112,10 @@ jobs:
             ${{ github.workspace }}/hrun-live-voz-sin-firmar.ipa
             ${{ runner.temp }}/xcodebuild.log
           retention-days: 7
+
+      # After the app is up: on a machine without the sound that it wants, there would be no app for a reason that is not the app's.
+      - name: Check that Apple's audio opens the voice cheers
+        working-directory: modules/race
+        run: |
+          swiftc ios-tests/sounds.swift -o "$RUNNER_TEMP/sounds"
+          "$RUNNER_TEMP/sounds" ios-tests/sounds

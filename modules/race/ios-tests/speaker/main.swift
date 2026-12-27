@@ -28,6 +28,13 @@ func speech(_ id: Int) -> Speech {
   return Speech(what: .message, text: message.say, message: message)
 }
 
+let sounds = CheerSounds(folder: FileManager.default.temporaryDirectory.appendingPathComponent("cheers-\(getpid())"))
+
+func cheerSpeech(_ id: Int) -> Speech {
+  let cheer = Cheer(id: id, who: "Pau", say: "Ánimo de Pau.", ms: 100, made: 0, test: false, heard: false)
+  return Speech(what: .cheer, text: cheer.say, message: nil, cheer: cheer)
+}
+
 /// A speaker, a script that gives it what the test says, and what the two are told.
 final class Run: Script {
   var lines: [String] = []
@@ -39,9 +46,10 @@ final class Run: Script {
 
   init(_ variant: VoiceVariant, reset: Bool = true) {
     if reset { Fake.reset() }
-    speaker = Speaker(variant: variant, script: self) { [weak self] event, speech, fields in
+    speaker = Speaker(variant: variant, script: self, sounds: sounds) { [weak self] event, speech, fields in
       let why = (fields["why"] ?? nil).map { " \($0)" } ?? ""
-      self?.lines.append("\(event)\(speech?.message.map { " \($0.id)" } ?? "")\(why)")
+      let id = speech?.message.map { " \($0.id)" } ?? speech?.cheer.map { " c\($0.id)" } ?? ""
+      self?.lines.append("\(event)\(id)\(why)")
       self?.fields.append(fields)
     }
   }
@@ -51,17 +59,24 @@ final class Run: Script {
     speaker.wake()
   }
 
+  func cheer(_ ids: Int...) {
+    waiting += ids.map(cheerSpeech)
+    speaker.wake()
+  }
+
   func ready() -> Bool { !waiting.isEmpty }
+  func isCheerNext() -> Bool { waiting.first?.cheer != nil }
   func next() -> Speech? { waiting.isEmpty ? nil : waiting.removeFirst() }
   func began() { told.append("began") }
   func ended() { told.append("ended") }
   func failed() { told.append("failed") }
+  func stopped() { told.append("stopped") }
 
-  func voice(_ events: Set<String> = ["voice", "say", "said", "sayfail"]) -> [String] {
+  func voice(_ events: Set<String> = ["voice", "say", "said", "sayfail", "play", "played", "playfail"]) -> [String] {
     lines.filter { events.contains(String($0.split(separator: " ")[0])) }
   }
 
-  func calls(_ prefixes: [String] = ["category", "session", "engine", "write", "speak"]) -> [String] {
+  func calls(_ prefixes: [String] = ["category", "session", "engine", "write", "speak", "sound"]) -> [String] {
     Fake.calls.filter { call in prefixes.contains { call.hasPrefix($0) } }
   }
 }
@@ -311,7 +326,7 @@ for variant in [VoiceVariant.a, .b, .c] {
   Fake.inCall = true
   interruption(.began)
   wait(0.1)
-  expect("\(name): a call cuts the message short, and it is told as failed", run.told.last == "failed" && run.voice().last == "sayfail 1 interrupted", "\(run.lines) \(run.told)")
+  expect("\(name): a call cuts the message short, and it is told as stopped", run.told.last == "stopped" && run.voice().last == "sayfail 1 interrupted", "\(run.lines) \(run.told)")
   Fake.calls = []
   run.speaker.wake()
   run.speaker.wake()
@@ -337,6 +352,161 @@ do {
   wait(15.2)
   expect("A: and it is tried again by itself", run.voice().suffix(2) == ["say 1", "said 1"], "\(run.lines)")
 }
+
+// MARK: - A cheer, in the three ways of speaking
+
+func add(_ id: Int, _ piece: String, from: Int = 0, of: String? = nil) -> String? { sounds.add(id, from: from, Data(piece.utf8), of: of) }
+func names() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: sounds.folder.path))?.sorted() ?? [] }
+
+expect("a sound in pieces is not there until the last one is", add(7, "so", of: "5-ab") == nil && add(7, "un", from: 2, of: "5-ab") == nil && !sounds.has(7) && sounds.size(7) == 4)
+expect("and then it is as it was", add(7, "d", from: 4, of: "5-ab") == nil && sounds.has(7) && sounds.read(7) == Data("sound".utf8) && names() == ["7"], "\(names())")
+expect("a piece of other bytes is not joined to what there is", add(8, "so", of: "5-ab") == nil && add(8, "un", from: 2, of: "5-cd") == "other bytes" && sounds.size(8) == 0)
+expect("nor one whose beginning was erased", add(8, "un", from: 2, of: "5-ab") == "other bytes" && names() == ["7"], "\(names())")
+expect("what is not a piece leaves nothing", add(8, "sound", of: "3-ab") == "not a piece" && add(8, "so", of: "5-ab") == nil && add(8, "", from: 2, of: "5-ab") == "not a piece" && sounds.size(8) == 0)
+expect("a server from before the pieces sends it whole", add(8, "so", of: "5-ab") == nil && add(8, "bad") == nil && sounds.read(8) == Data("bad".utf8) && names() == ["7", "8"], "\(names())")
+_ = add(9, "sound")
+_ = add(10, "so", of: "5-ab")
+_ = add(11, "so", of: "5-ab")
+sounds.keepOnly([7, 8, 10])
+expect("and only the ones that are of use stay, whole or not", names() == ["10.5-ab", "7", "8"], "\(names())")
+do {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent("full-\(getpid())")
+  try! Data().write(to: file)
+  expect("a phone with no room says so", CheerSounds(folder: file).add(7, from: 0, Data("so".utf8), of: "5-ab") == "no room")
+  try! FileManager.default.removeItem(at: file)
+}
+
+for variant in [VoiceVariant.a, .b, .c] {
+  let name = variant.rawValue
+  let said = ["say c7", "said c7", "play c7", "played c7"]
+
+  do {
+    let run = Run(variant)
+    Fake.calls = []
+    run.cheer(7)
+    wait(0.05)
+    run.say(1)
+    wait(0.8)
+    expect("\(name): who it is of, its sound, and then the message that came meanwhile", run.voice() == ["voice"] + said + ["say 1", "said 1"], "\(run.lines)")
+    expect("\(name): the script hears of the sound, and not of the sentence", run.told == ["began", "ended", "began", "ended"], "\(run.told)")
+    let speak = variant == .a ? "speak" : "write"
+    let own = run.calls(["session", "speak", "write", "sound"])
+    expect("\(name): the music is lowered once for all of it", own == (variant == .c ? ["session inactive"] : []) + ["session active", speak, "sound play", speak, "session inactive notify"] + (variant == .c ? ["session active"] : []), "\(own)")
+    everyLineSays(name, run, name)
+    run.speaker.close()
+  }
+
+  do {
+    let run = Run(variant)
+    run.cheer(8)
+    wait(0.3)
+    expect("\(name): one that cannot be opened is not announced", run.voice() == ["voice", "playfail c8 open: 1954115647"] && run.told == ["failed"], "\(run.lines)")
+    run.cheer(9)
+    wait(1.2)
+    expect("\(name): nor one whose file is not there", run.voice().last == "playfail c9 open: no file" && !Fake.calls.contains("sound play"), "\(run.lines)")
+    expect("\(name): nor is the music lowered for them", Fake.openings == [false] && run.calls(["session"]) == (variant == .c ? ["session active"] : []), "\(Fake.openings) \(run.calls())")
+    run.speaker.close()
+  }
+
+  do {
+    let run = Run(variant)
+    Fake.openingS = 0.4
+    run.cheer(7)
+    wait(0.2)
+    expect("\(name): while it is opened, which is not done on the main thread, nothing is said", run.voice() == ["voice"] && Fake.openings == [false], "\(run.lines) \(Fake.openings)")
+    run.speaker.unplugged()
+    wait(0.5)
+    expect("\(name): without headphones meanwhile, it does not go on", run.voice() == ["voice", "playfail c7 no headphones"] && run.told == ["stopped"], "\(run.lines) \(run.told)")
+    run.waiting.append(cheerSpeech(7))
+    wait(0.8)
+    Fake.inCall = true
+    wait(0.5)
+    expect("\(name): nor in a call that came meanwhile", run.voice().last == "playfail c7 interrupted" && run.told == ["stopped", "stopped"] && !Fake.isSessionActive, "\(run.lines) \(run.told)")
+    Fake.inCall = false
+    Fake.openingS = 5.5
+    interruption(.ended)
+    run.cheer(7)
+    wait(5.2)
+    expect("\(name): one that takes too long to open is left", run.voice().last == "playfail c7 open: too long" && run.told.last == "failed", "\(run.lines)")
+    run.say(1)
+    wait(0.8)
+    expect("\(name): and what comes next is said", run.voice().suffix(2) == ["say 1", "said 1"] && !Fake.calls.contains("sound play"), "\(run.lines)")
+    run.speaker.close()
+  }
+
+  do {
+    let run = Run(variant)
+    Fake.soundHangs = true
+    run.cheer(7)
+    wait(0.4)
+    expect("\(name): it sounds", run.voice() == ["voice", "say c7", "said c7", "play c7"] && run.told == ["began"], "\(run.lines)")
+    run.speaker.unplugged()
+    wait(0.1)
+    expect("\(name): without headphones it stops, and is told as not heard", run.voice().last == "playfail c7 no headphones" && run.told == ["began", "stopped"] && !Fake.sounds[0].isPlaying, "\(run.lines)")
+    expect("\(name): and the music comes back", run.calls(["session"]).contains("session inactive notify"), "\(run.calls())")
+    run.cheer(7)
+    wait(1.4)
+    run.speaker.hush()
+    wait(0.1)
+    expect("\(name): «Silenciar» stops it, and it has been heard", run.voice().last == "played c7" && run.told.suffix(2) == ["began", "ended"] && !Fake.sounds[1].isPlaying, "\(run.lines)")
+    run.cheer(7)
+    wait(0.4)
+    Fake.inCall = true
+    interruption(.began)
+    wait(0.1)
+    expect("\(name): a call cuts it short, and the voice is not to blame", run.voice().last == "playfail c7 interrupted" && run.told.last == "stopped", "\(run.lines)")
+    Fake.inCall = false
+    interruption(.ended)
+    run.cheer(7)
+    wait(0.4)
+    let lines = run.lines
+    run.speaker.close()
+    wait(0.2)
+    expect("\(name): closing in the middle stops it and says nothing more", run.lines == lines && !Fake.sounds.contains(where: \.isPlaying) && !Fake.isSessionActive, "\(run.lines) \(Fake.calls)")
+  }
+
+  do {
+    let run = Run(variant)
+    Fake.voiceHangs = true
+    Fake.autoPlay = false
+    run.cheer(7)
+    wait(0.2)
+    run.speaker.hush()
+    wait(0.1)
+    expect("\(name): silenced while it is announced, none of it has been heard", run.told == ["stopped"] && run.voice().last == "playfail c7 muted" && !Fake.calls.contains("sound play"), "\(run.lines) \(run.told)")
+    run.speaker.unplugged()
+    run.speaker.hush()
+    expect("\(name): with nothing under way there is nothing to stop", run.told == ["stopped"], "\(run.told)")
+    run.speaker.close()
+  }
+
+  do {
+    let run = Run(variant)
+    Fake.voiceHangs = true
+    Fake.autoPlay = false
+    run.say(1)
+    wait(0.2)
+    let lines = run.lines
+    run.speaker.unplugged()
+    run.speaker.hush()
+    expect("\(name): a message goes on", run.lines == lines, "\(run.lines)")
+    run.speaker.close()
+  }
+}
+
+do {
+  let run = Run(.a)
+  Fake.soundHangs = true
+  run.cheer(7)
+  run.waiting.append(speech(1))
+  wait(15.5)
+  expect("A: one that does not end is let go on", run.voice().last == "play c7", "\(run.lines)")
+  wait(1.5)
+  expect("A: until the longest there is, and the next one is said", run.voice() == ["voice", "say c7", "said c7", "play c7", "played c7", "say 1", "said 1"], "\(run.lines)")
+}
+expect("a player is never got ready without the session, which it would activate by itself", !Fake.calls.contains("sound prepared WITHOUT SESSION"))
+sounds.clear()
+expect("none stays", !sounds.has(7) && !sounds.has(8))
 
 // MARK: - A failure is not tried again at once
 

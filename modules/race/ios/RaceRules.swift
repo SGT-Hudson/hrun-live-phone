@@ -5,13 +5,34 @@ struct Message: Equatable {
   let id: Int
   /// Whose turn it is: the copilot's (0), then who waits by the road (1), then the automatic ones (2).
   let p: Int
-  /// What an automatic one is about: km, point or pace; nil when it is not known.
+  /// What an automatic one is about: km, point or pace. Of who waits, which of the two warnings it is: 200m or 50m.
+  /// Nil when it is not known.
   let k: String?
   let say: String
   let made: Int
   let expires: Int
   /// Seconds it is worth saying after it arrives; 0: until it expires.
   let valid: Int
+}
+
+/// A voice cheer as the server offers it: `say` goes before its sound, which lasts `ms`. The server's list is the
+/// whole of what may sound now, and not only the new ones.
+struct Cheer: Equatable {
+  let id: Int
+  let who: String
+  let say: String
+  let ms: Int
+  let made: Int
+  /// One from before the start, which only sounds by hand, in «Antes de salir».
+  let test: Bool
+  /// A test that has sounded already.
+  var heard: Bool
+
+  var asHeard: Cheer {
+    var one = self
+    one.heard = true
+    return one
+  }
 }
 
 /// What the server answers. The words that only the phone can finish or say come in it, so that changing
@@ -24,13 +45,15 @@ struct Answer {
   let net: [String]?
   let session: String?
   let messages: [Message]
+  /// Nil when the server failed at them, or knows of none: nothing changes.
+  let cheers: [Cheer]?
 
   init?(_ data: Data) {
     guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
     self.init(json)
   }
 
-  /// Nil when it is not an answer. A message that cannot be read is left out: the others matter more.
+  /// Nil when it is not an answer. A message or a cheer that cannot be read is left out: the others matter more.
   init?(_ json: [String: Any]) {
     guard
       let now = (json["now"] as? NSNumber)?.intValue,
@@ -46,19 +69,23 @@ struct Answer {
       .flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
       .flatMap { String(data: $0, encoding: .utf8) }
     messages = all.compactMap { ($0 as? [String: Any]).flatMap(Message.init) }
+    cheers = (json["cheers"] as? [Any])?.compactMap { ($0 as? [String: Any]).flatMap(Cheer.init) }.sorted { $0.id < $1.id }
   }
 }
 
-/// What has to sound now. `message` is nil for the phone's own phrases about the connection.
+/// What has to sound now. `message` is nil for the phone's own phrases about the connection, and for a `cheer`, whose
+/// sound goes after `text`.
 struct Speech {
-  enum What: String { case message, `repeat`, offline, back }
+  enum What: String { case message, `repeat`, offline, back, cheer }
 
   let what: What
   let text: String
   let message: Message?
+  var cheer: Cheer?
 }
 
-/// What was done with a message: 1 said, 2 dropped before its turn, 3 the voice failed, 4 muted.
+/// What was done with a message: 1 said, 2 dropped before its turn, 3 the voice failed, 4 muted. Or with a cheer: 1 it
+/// sounded, 3 it could not be heard, 4 silenced until the race ended; the server knows by itself which ones were not in time.
 struct Report: Equatable {
   let id: Int
   let state: Int
@@ -66,6 +93,12 @@ struct Report: Equatable {
 
   /// As it goes in a call and in what is saved.
   var json: [Any] { [id, state, lag ?? NSNull()] }
+}
+
+/// What a call carries of what was done.
+struct Told {
+  let reports: [Report]
+  let cheers: [Report]
 }
 
 /// The last message that sounded, for the screen and for «Repetir el último». `at` is the server's time.
@@ -106,6 +139,17 @@ final class RaceRules {
   private var reports: [Report] = []
   private var current: Current?
   private var repeatAsked = false
+  /// The server's last list, in order; the ones whose sound is on the phone; and how many times each has been tried and
+  /// has not sounded, counted before the try.
+  private var cheers: [Cheer] = []
+  private var here = Set<Int>()
+  private var cheerTries: [Int: Int] = [:]
+  /// They never sound again, whatever an answer that comes late says.
+  private var cheersDone = Set<Int>()
+  private var cheerReports: [Report] = []
+  private var cheerEndedAt: Int?
+  /// Until when no cheer begins, one for each person who waits at 200 m.
+  private var holds: [Int] = []
   /// Server time minus the phone's time since boot, or nil before the first answer.
   private var offset: Int?
   private var answeredAt: Int
@@ -117,10 +161,10 @@ final class RaceRules {
   private var late = RaceRules.lateWords
   private var net = RaceRules.netWords
 
-  /// Called for each report as it is made, to be logged.
-  private let onReport: (Report) -> Void
+  /// Called for each report of a message, or of a cheer, as it is made, to be logged.
+  private let onReport: (Report, _ isCheer: Bool) -> Void
 
-  init(at: Int, saved: [String: Any]? = nil, onReport: @escaping (Report) -> Void = { _ in }) {
+  init(at: Int, saved: [String: Any]? = nil, onReport: @escaping (Report, _ isCheer: Bool) -> Void = { _, _ in }) {
     answeredAt = at
     self.onReport = onReport
     if let saved { restore(saved, at) }
@@ -145,6 +189,11 @@ final class RaceRules {
     if let words = answer.late { late = words }
     if let words = answer.net { net = words }
 
+    if let list = answer.cheers {
+      cheers = list
+      here.formIntersection(list.map(\.id))
+    }
+
     // Nothing from before «Empezar» is said. Only now is it known when that was for the server.
     let began = beganAt.flatMap { serverTime(at: $0) }
     beganAt = nil
@@ -161,7 +210,41 @@ final class RaceRules {
     since = max(from, answer.last, fresh.last?.id ?? from)
   }
 
+  /// The cheers whose sound is still to be asked for.
+  func toFetch() -> [Cheer] {
+    cheers.filter { !$0.test && !here.contains($0.id) && !cheersDone.contains($0.id) }
+  }
+
+  /// The sound of a cheer is on the phone.
+  func fetched(_ id: Int) {
+    if cheers.contains(where: { $0.id == id }) { here.insert(id) }
+  }
+
+  /// The server has the sound no more: somebody took it away.
+  func gone(_ id: Int) {
+    cheers.removeAll { $0.id == id }
+  }
+
+  /// Its sound can never be on the phone: it is longer than any that the server lets through.
+  func unusable(_ id: Int) { giveUp(id) }
+
+  /// The cheers whose sound is of some use on the phone.
+  func kept() -> Set<Int> {
+    var ids = Set(cheers.filter { !$0.test && !cheersDone.contains($0.id) }.map(\.id))
+    if let sounding = current?.speech.cheer { ids.insert(sounding.id) }
+    return ids
+  }
+
+  /// He has played a test before the start. Without a delay, for the server it is now.
+  func tested(_ id: Int) {
+    addCheer(id, Self.said)
+  }
+
   private func arrived(_ message: Message, at: Int, now: Int) {
+    // The warning at 50 m is the oldest one's, also when he is slow and its minute is over. It goes before any cheer by itself.
+    holds.removeAll { at - $0 >= Self.holdMs }
+    if message.k == Self.near200 { holds.append(at + Self.holdMs) }
+    if message.k == Self.near50, !holds.isEmpty { holds.removeFirst() }
     if mutedFor(at: at) > 0 { return report(message, Self.muted) }
     // After a stretch without coverage only the latest km is worth saying.
     if message.p == Self.auto, let kind = message.k {
@@ -182,10 +265,22 @@ final class RaceRules {
     guard let server = serverTime(at: at) else { return false }
     drop(Self.dropped) { server >= $0.until }
     if quiet { drop(Self.muted) { _ in true } }
-    return !waiting.isEmpty
+    return !waiting.isEmpty || (!quiet && nextCheer(at) != nil)
   }
 
-  /// The next thing to say, which is then the current one until `ended` or `failed`.
+  /// Whether `next` would be a cheer.
+  func isCheerNext(at: Int, speaker: Bool) -> Bool {
+    ready(at: at, speaker: speaker) && !repeatAsked && !tellBack && !isOutageDue(at) && waiting.isEmpty
+  }
+
+  /// The cheer whose turn it is, if enough has passed since the last one and nobody is about to be near.
+  private func nextCheer(_ at: Int) -> Cheer? {
+    if holds.contains(where: { at < $0 }) { return nil }
+    if let ended = cheerEndedAt, at - ended < Self.cheerGapMs { return nil }
+    return cheers.first { !$0.test && here.contains($0.id) && !cheersDone.contains($0.id) }
+  }
+
+  /// The next thing to say, which is then the current one until `ended` or `failed`. A cheer, only when there is nothing else.
   func next(at: Int, speaker: Bool) -> Speech? {
     guard ready(at: at, speaker: speaker) else { return nil }
     let speech: Speech
@@ -200,21 +295,29 @@ final class RaceRules {
       toldOffline = true
       toldOfflineAt = at
       speech = Speech(what: .offline, text: net[0], message: nil)
-    } else {
-      let order = waiting.indices.min { (waiting[$0].message.p, waiting[$0].message.id) < (waiting[$1].message.p, waiting[$1].message.id) }
-      guard let first = order else { return nil }
+    } else if let first = waiting.indices.min(by: { (waiting[$0].message.p, waiting[$0].message.id) < (waiting[$1].message.p, waiting[$1].message.id) }) {
       let one = waiting.remove(at: first)
       from = one
       speech = Speech(what: .message, text: text(of: one.message, at), message: one.message)
+    } else {
+      guard let cheer = nextCheer(at) else { return nil }
+      cheerTries[cheer.id, default: 0] += 1
+      speech = Speech(what: .cheer, text: cheer.say, message: nil, cheer: cheer)
     }
     current = Current(speech: speech, waiting: from)
     return speech
   }
 
-  /// It starts to sound. Its delay is counted here.
+  /// It starts to sound: of a cheer, the recording, and not who it is of. Its delay is counted here.
   func began(at: Int) {
     guard let now = current, !now.begun else { return }
     current?.begun = true
+    if let cheer = now.speech.cheer {
+      cheersDone.insert(cheer.id)
+      cheerTries[cheer.id] = nil
+      current?.lag = serverTime(at: at).map { max(0, $0 - cheer.made) }
+      return
+    }
     guard let message = now.waiting?.message, let server = serverTime(at: at) else { return }
     current?.lag = max(0, server - message.made)
     last = Last(message: message, text: now.speech.text, at: server)
@@ -224,17 +327,41 @@ final class RaceRules {
   func ended(at: Int) {
     began(at: at)
     if let now = current, let one = now.waiting { report(one.message, Self.said, now.lag) }
+    if let now = current, let cheer = now.speech.cheer {
+      addCheer(cheer.id, Self.said, now.lag)
+      cheerEndedAt = at
+    }
     current = nil
   }
 
-  /// The voice failed. It is tried again only while nothing of the message can have been heard.
-  func failed() {
+  /// The voice failed, or the recording. It is tried again only while nothing of the message, or of the recording, can
+  /// have been heard.
+  func failed(at: Int) {
     guard let now = current else { return }
     current = nil
+    if let cheer = now.speech.cheer {
+      if !now.begun && cheerTries[cheer.id, default: 0] < Self.mostTries { return }
+      cheerEndedAt = at
+      return giveUp(cheer.id)
+    }
     guard var one = now.waiting else { return }
     one.tries += 1
     if now.begun || one.tries >= Self.mostTries { return report(one.message, Self.failed) }
     waiting.append(one)
+  }
+
+  /// The headphones, «Silenciar» or a call have stopped it. A cheer that was only being announced is as if it had not
+  /// been tried.
+  func stopped(at: Int) {
+    guard let now = current, !now.begun, let cheer = now.speech.cheer else { return failed(at: at) }
+    cheerTries[cheer.id, default: 0] -= 1
+    current = nil
+  }
+
+  private func giveUp(_ cheer: Int) {
+    cheersDone.insert(cheer)
+    cheerTries[cheer] = nil
+    addCheer(cheer, Self.failed)
   }
 
   // MARK: - What the runner asks for
@@ -245,7 +372,7 @@ final class RaceRules {
     return repeatAsked
   }
 
-  /// «Silenciar»: what waits and what arrives meanwhile is never said afterwards.
+  /// «Silenciar»: what waits and what arrives meanwhile is never said afterwards. The cheers do wait.
   func mute(at: Int, ms: Int) {
     mutedUntil = at + ms
     muteMs = ms
@@ -261,24 +388,36 @@ final class RaceRules {
     max(0, mutedUntil - at)
   }
 
-  /// «Terminar»: what was left unsaid is his own silence.
-  func finish() {
+  /// «Terminar»: what was left unsaid is his own silence. Of the cheers, only if the voice was silenced: the server gives
+  /// the others again if he begins once more, and counts them as not in time at the finish.
+  func finish(at: Int) {
     if let one = current?.waiting { report(one.message, Self.muted) }
+    if let now = current, now.begun, let cheer = now.speech.cheer { addCheer(cheer.id, Self.said, now.lag) }
     current = nil
+    if mutedFor(at: at) > 0 {
+      for one in cheers where !one.test && !cheersDone.contains(one.id) {
+        cheersDone.insert(one.id)
+        addCheer(one.id, Self.muted)
+      }
+    }
+    cheers = []
     repeatAsked = false
     drop(Self.muted) { _ in true }
   }
 
   // MARK: - What the server is told
 
-  /// The reports for the next call. `settled` with how many went forgets them, once the server has them or
-  /// will never take them.
-  func batch() -> [Report] {
-    Array(reports.prefix(Self.batchSize))
+  /// The reports for the next call.
+  func batch() -> Told {
+    Told(reports: Array(reports.prefix(Self.batchSize)), cheers: Array(cheerReports.prefix(Self.batchSize)))
   }
 
-  func settled(_ count: Int) {
-    reports.removeFirst(min(count, reports.count))
+  /// Forgets the reports that went in a call: the server has them, by its `answer`, or will never take them.
+  func settled(_ told: Told, _ answer: Answer? = nil) {
+    reports.removeFirst(min(told.reports.count, reports.count))
+    // It failed at the cheers and holds nothing of them.
+    if let answer, answer.cheers == nil { return }
+    cheerReports.removeFirst(min(told.cheers.count, cheerReports.count))
   }
 
   private func report(_ message: Message, _ state: Int, _ lag: Int? = nil) {
@@ -287,7 +426,13 @@ final class RaceRules {
 
   private func add(_ report: Report) {
     reports.append(report)
-    onReport(report)
+    onReport(report, false)
+  }
+
+  private func addCheer(_ id: Int, _ state: Int, _ lag: Int? = nil) {
+    let report = Report(id: id, state: state, lag: lag)
+    cheerReports.append(report)
+    onReport(report, true)
   }
 
   private func drop(_ state: Int, _ which: (Waiting) -> Bool) {
@@ -330,11 +475,23 @@ final class RaceRules {
 
   /// «Empezar»: what a new race starts from, given what was saved until then. It asks for what came after
   /// the last answer even if the race begins without coverage. What the server has not been told of an
-  /// earlier race still goes, and nothing else of it stays.
+  /// earlier race still goes, a cheer that sounded in it does not sound again nor is one tried for ever, and nothing
+  /// else of it stays.
   static func begin(_ saved: [String: Any]?, at: Int) -> [String: Any] {
     var new: [String: Any] = ["beganAt": at, "reports": saved?["reports"] ?? []]
     new["since"] = saved?["since"]
+    new["cheerReports"] = saved?["cheerReports"]
+    new["cheersDone"] = saved?["cheersDone"]
+    new["cheerTries"] = saved?["cheerTries"]
     return new
+  }
+
+  /// What stays of what was saved when the link ends. If the same phone is linked again to the race, the server offers
+  /// it the cheers it was never told about: it is told then, and they do not sound twice. Of another race it takes no notice.
+  static func unlinked(_ saved: [String: Any]?) -> [String: Any]? {
+    guard let saved else { return nil }
+    let untold = RaceRules(at: 0, saved: saved).cheerReports
+    return untold.isEmpty ? nil : ["cheerReports": untold.map(\.json), "cheersDone": untold.map(\.id)]
   }
 
   func saved() -> [String: Any] {
@@ -347,7 +504,14 @@ final class RaceRules {
       "muteMs": muteMs,
       "late": late,
       "net": net,
+      // Not the list: the first answer brings it, and before it the server's hour is not known either.
+      "cheersDone": Array(cheersDone),
+      "cheerReports": cheerReports.map(\.json),
+      "cheerTries": cheerTries.sorted { $0.key < $1.key }.map { [$0.key, $0.value] },
+      "holds": holds,
     ]
+    if let now = current, now.begun { all["cheer"] = now.speech.cheer?.id }
+    all["cheerEndedAt"] = cheerEndedAt
     all["since"] = since
     all["beganAt"] = beganAt
     all["current"] = current?.waiting?.message.id
@@ -365,10 +529,7 @@ final class RaceRules {
       guard let message = Message(one), let until = one.int("until") else { continue }
       waiting.append(Waiting(message: message, until: until, tries: one.int("tries") ?? 0))
     }
-    for one in saved["reports"] as? [[Any]] ?? [] {
-      guard one.count == 3, let id = (one[0] as? NSNumber)?.intValue, let state = (one[1] as? NSNumber)?.intValue else { continue }
-      reports.append(Report(id: id, state: state, lag: (one[2] as? NSNumber)?.intValue))
-    }
+    reports = saved.reports("reports")
     // Nobody knows how much of it was heard before the app died.
     if let id = saved.int("current") { add(Report(id: id, state: Self.failed, lag: nil)) }
     if let one = saved["last"] as? [String: Any], let message = Message(one), let text = one["text"] as? String, let at = one.int("at") {
@@ -382,10 +543,26 @@ final class RaceRules {
     mutedUntil = until - at <= muteMs ? until : 0
     if let words = saved["late"] as? [String], words.count == 2 { late = words }
     if let words = saved["net"] as? [String], words.count == 2 { net = words }
+
+    cheersDone = Set((saved["cheersDone"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
+    cheerReports = saved.reports("cheerReports")
+    // After a restart of the phone it would be in the future.
+    cheerEndedAt = saved.int("cheerEndedAt").flatMap { $0 <= at ? $0 : nil }
+    if let id = saved.int("cheer") {
+      addCheer(id, Self.failed)
+      cheerEndedAt = at
+    }
+    for one in saved["cheerTries"] as? [[NSNumber]] ?? [] where one.count == 2 { cheerTries[one[0].intValue] = one[1].intValue }
+    // The app has died in the last of them: it may be what kills it.
+    for id in cheerTries.filter({ $0.value >= Self.mostTries }).keys.sorted() { giveUp(id) }
+    holds = (saved["holds"] as? [NSNumber] ?? []).map(\.intValue).filter { $0 - at <= Self.holdMs }
   }
 
   private static let copilot = 0
   private static let auto = 2
+
+  private static let near200 = "200m"
+  private static let near50 = "50m"
 
   private static let said = 1
   private static let dropped = 2
@@ -400,6 +577,10 @@ final class RaceRules {
   private static let outageEveryMs = 600_000
   private static let slowAnswerMs = 2_000
   private static let mostTries = 3
+  /// From the end of a cheer to the next one.
+  private static let cheerGapMs = 20_000
+  /// From the warning at 200 m to the one at 50, at 6:40 the kilometre.
+  private static let holdMs = 60_000
   /// The server takes 200 at a time and forgets the rest.
   private static let batchSize = 100
 
@@ -449,6 +630,26 @@ extension Message {
   }
 }
 
+extension Cheer {
+  init?(_ json: [String: Any]) {
+    guard
+      let id = json.int("id"),
+      let who = json["who"] as? String,
+      let say = json["say"] as? String,
+      let ms = json.int("ms"),
+      let made = json.int("made")
+    else { return nil }
+    self.init(id: id, who: who, say: say, ms: ms, made: made, test: json["test"] as? Bool ?? false, heard: json["heard"] as? Bool ?? false)
+  }
+}
+
 private extension [String: Any] {
   func int(_ name: String) -> Int? { (self[name] as? NSNumber)?.intValue }
+
+  func reports(_ name: String) -> [Report] {
+    (self[name] as? [[Any]] ?? []).compactMap { one in
+      guard one.count == 3, let id = (one[0] as? NSNumber)?.intValue, let state = (one[1] as? NSNumber)?.intValue else { return nil }
+      return Report(id: id, state: state, lag: (one[2] as? NSNumber)?.intValue)
+    }
+  }
 }

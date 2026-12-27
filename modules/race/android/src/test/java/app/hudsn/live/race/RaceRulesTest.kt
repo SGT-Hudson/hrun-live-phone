@@ -21,21 +21,33 @@ class RaceRulesTest {
   @Test
   fun `what is said, when, and what the server is told`() = each("races") { name, case ->
     var rules = RaceRules(0)
+    var told = rules.batch()
     for (step in case.getJSONArray("steps").objects()) {
       val at = step.getLong("at")
       val where = "$name, at $at"
       if (step.has("relaunch")) rules = RaceRules(at, JSONObject(rules.saved().toString()))
       if (step.has("waited")) rules.waited(step.getLong("waited"))
+      if (step.has("unlinked")) rules = RaceRules(at, RaceRules.unlinked(rules.saved()))
       if (step.has("begin")) rules = RaceRules(at, RaceRules.begin(rules.saved(), at))
-      step.optJSONObject("answer")?.let { rules.answered(at, at, Answer.of(it)) }
+      if (step.has("tested")) rules.tested(step.getLong("tested"))
+      step.optJSONObject("answer")?.let(Answer::of)?.let {
+        rules.answered(at, at, it)
+        if (step.has("held")) rules.settled(told, it)
+      }
+      if (step.has("refused")) rules.settled(told)
+      if (step.has("sent")) told = rules.batch()
+      step.optJSONArray("got")?.let { ids -> ids.longs().forEach(rules::fetched) }
+      step.optJSONArray("gone")?.let { ids -> ids.longs().forEach(rules::gone) }
+      step.optJSONArray("unusable")?.let { ids -> ids.longs().forEach(rules::unusable) }
       if (step.has("mute")) rules.mute(at, step.getLong("mute") * 60_000)
       if (step.has("unmute")) rules.unmute()
       if (step.has("repeat")) assertEquals("$where, repeat", step.getBoolean("repeat"), rules.repeatLast())
-      if (step.has("finish")) rules.finish()
-      if (step.has("settled")) rules.settled(step.getInt("settled"))
+      if (step.has("finish")) rules.finish(at)
+      if (step.has("settled")) rules.settled(Told(rules.batch().reports.take(step.getInt("settled")), emptyList()))
       if (step.has("began")) rules.began(at)
       if (step.has("ended")) rules.ended(at)
-      if (step.has("failed")) rules.failed()
+      if (step.has("failed")) rules.failed(at)
+      if (step.has("stopped")) rules.stopped(at)
       if (step.has("says")) {
         val expected = if (step.isNull("says")) null else step.getString("says")
         assertEquals("$where, says", expected, rules.next(at, step.optBoolean("speaker"))?.text)
@@ -43,9 +55,14 @@ class RaceRulesTest {
       if (step.has("since")) assertEquals("$where, since", step.getLong("since"), rules.since)
       if (step.has("mutedMs")) assertEquals("$where, mutedMs", step.getLong("mutedMs"), rules.mutedFor(at))
       if (step.has("reports")) {
-        val told = JSONArray(rules.batch().map { it.json() })
-        assertEquals("$where, reports", step.getJSONArray("reports").toString(), told.toString())
+        val reports = JSONArray(rules.batch().reports.map { it.json() })
+        assertEquals("$where, reports", step.getJSONArray("reports").toString(), reports.toString())
       }
+      if (step.has("cheers")) {
+        val cheers = JSONArray(rules.batch().cheers.map { it.json() })
+        assertEquals("$where, cheers", step.getJSONArray("cheers").toString(), cheers.toString())
+      }
+      if (step.has("fetch")) assertEquals("$where, fetch", step.getJSONArray("fetch").longs(), rules.toFetch().map { it.id })
     }
   }
 
@@ -74,10 +91,29 @@ class RaceRulesTest {
     rules.answered(0, 0, Answer(0, 0, null, null, null, null, emptyList()))
     rules.mute(0, 300_000)
     rules.answered(0, 0, Answer(0, 250, null, null, null, null, List(250) { Message(it + 1L, 0, null, "", 0, 1, 0) }))
-    assertEquals(100, rules.batch().size)
-    rules.settled(100)
-    assertEquals(101L, rules.batch().first().id)
+    repeat(120) { rules.tested(it + 1L) }
+    assertEquals(listOf(100, 100), rules.batch().run { listOf(reports.size, cheers.size) })
+    rules.settled(rules.batch())
+    assertEquals(listOf(101L, 101L), rules.batch().run { listOf(reports.first().id, cheers.first().id) })
   }
+
+  @Test
+  fun `the sounds that are of some use on the phone`() {
+    fun list(vararg ids: Long) = Answer(0, 0, null, null, null, null, emptyList(), ids.map { Cheer(it, "Pau", "Ánimo de Pau.", 6000, 0, test = it == 9L, heard = false) })
+    val rules = RaceRules(0)
+    rules.answered(0, 0, list(7, 8, 9))
+    assertEquals(setOf(7L, 8L), rules.kept())
+    rules.fetched(7)
+    assertEquals(7L, rules.next(0, false)?.cheer?.id)
+    // Not taken away from under the one that sounds.
+    rules.answered(0, 0, list(8))
+    rules.began(0)
+    assertEquals(setOf(7L, 8L), rules.kept())
+    rules.ended(0)
+    assertEquals(setOf(8L), rules.kept())
+  }
+
+  private fun JSONArray.longs() = List(length()) { getLong(it) }
 
   private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 }

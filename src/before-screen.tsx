@@ -3,9 +3,10 @@ import { AppState, Linking, PermissionsAndroid, View } from "react-native";
 
 import Race, { type RaceChecks, type RaceStatus } from "../modules/race";
 import { type Action, checklist } from "./checklist.ts";
+import { cheerLines, FEW } from "./cheers.ts";
 import type { Session } from "./session.ts";
 import { hour } from "./text.ts";
-import { Button, Card, CheckRow, Page, Push, Question, Say } from "./ui.tsx";
+import { Button, Card, CheckRow, Page, PlayRow, Push, Question, Say } from "./ui.tsx";
 
 interface Props {
   status: RaceStatus;
@@ -25,6 +26,8 @@ export function BeforeScreen({ status, session, onStart, onUnlink, onDetails, on
   const checks = useChecks();
   const [heard, setHeard] = useState<boolean | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [all, setAll] = useState(false);
+  const cheers = cheerLines(checks.cheers);
 
   useEffect(() => {
     const ask = () => void (AppState.currentState === "active" && Race.ask());
@@ -65,6 +68,15 @@ export function BeforeScreen({ status, session, onStart, onUnlink, onDetails, on
           </CheckRow>
         ))}
       </Card>
+      {cheers.length > 0 && (
+        <Card>
+          <Say as="title" accessibilityRole="header">Prueba el sonido</Say>
+          {(all ? cheers : cheers.slice(0, FEW)).map((line) => (
+            <PlayRow key={line.id} line={line} onPress={() => void Race.playTest(line.id)} />
+          ))}
+          {!all && cheers.length > FEW && <Button title={`Ver los ${cheers.length}`} kind="bare" size="mini" onPress={() => setAll(true)} />}
+        </Card>
+      )}
       <Button title="Empezar" kind="go" size="huge" onPress={onStart} />
       <Say as="sub">Pulsa Empezar en el cajón de salida y bloquea el móvil. No cierres la app deslizándola.</Say>
       {onShare && <Button title="Compartir el informe" onPress={onShare} />}

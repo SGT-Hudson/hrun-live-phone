@@ -30,27 +30,45 @@ func relaunched(_ rules: RaceRules, at: Int) -> RaceRules {
 // A step does what it names, in this order, and then what it expects is looked at.
 for one in cases["races"]! {
   var rules = RaceRules(at: 0)
+  var told = rules.batch()
   for step in one["steps"] as! [[String: Any]] {
     let at = step["at"] as! Int
     let name = "\(one["name"]!), at \(at)"
     if step["relaunch"] != nil { rules = relaunched(rules, at: at) }
     if let last = step["waited"] as? Int { rules.waited(last) }
+    if step["unlinked"] != nil { rules = RaceRules(at: at, saved: RaceRules.unlinked(rules.saved())) }
     if step["begin"] != nil { rules = RaceRules(at: at, saved: RaceRules.begin(rules.saved(), at: at)) }
-    if let answer = step["answer"] as? [String: Any] { rules.answered(sent: at, at: at, Answer(answer)!) }
+    if let id = step["tested"] as? Int { rules.tested(id) }
+    if let answer = (step["answer"] as? [String: Any]).flatMap(Answer.init) {
+      rules.answered(sent: at, at: at, answer)
+      if step["held"] != nil { rules.settled(told, answer) }
+    }
+    if step["refused"] != nil { rules.settled(told) }
+    if step["sent"] != nil { told = rules.batch() }
+    for id in step["got"] as? [Int] ?? [] { rules.fetched(id) }
+    for id in step["gone"] as? [Int] ?? [] { rules.gone(id) }
+    for id in step["unusable"] as? [Int] ?? [] { rules.unusable(id) }
     if let minutes = step["mute"] as? Int { rules.mute(at: at, ms: minutes * 60_000) }
     if step["unmute"] != nil { rules.unmute() }
     if let said = step["repeat"] as? Bool { expect("\(name), repeat", rules.repeatLast(), said) }
-    if step["finish"] != nil { rules.finish() }
-    if let count = step["settled"] as? Int { rules.settled(count) }
+    if step["finish"] != nil { rules.finish(at: at) }
+    if let count = step["settled"] as? Int { rules.settled(Told(reports: Array(rules.batch().reports.prefix(count)), cheers: [])) }
     if step["began"] != nil { rules.began(at: at) }
     if step["ended"] != nil { rules.ended(at: at) }
-    if step["failed"] != nil { rules.failed() }
+    if step["failed"] != nil { rules.failed(at: at) }
+    if step["stopped"] != nil { rules.stopped(at: at) }
     if let says = step["says"] {
-      expect("\(name), says", rules.next(at: at, speaker: step["speaker"] as? Bool ?? false)?.text, says as? String)
+      let speaker = step["speaker"] as? Bool ?? false
+      let isCheer = rules.isCheerNext(at: at, speaker: speaker)
+      let next = rules.next(at: at, speaker: speaker)
+      expect("\(name), says", next?.text, says as? String)
+      expect("\(name), a cheer or not", isCheer, next?.cheer != nil)
     }
     if let since = step["since"] as? Int { expect("\(name), since", rules.since, since) }
     if let left = step["mutedMs"] as? Int { expect("\(name), mutedMs", rules.mutedFor(at: at), left) }
-    if let reports = step["reports"] { expect("\(name), reports", text(rules.batch().map(\.json)), text(reports)) }
+    if let reports = step["reports"] { expect("\(name), reports", text(rules.batch().reports.map(\.json)), text(reports)) }
+    if let cheers = step["cheers"] { expect("\(name), cheers", text(rules.batch().cheers.map(\.json)), text(cheers)) }
+    if let ids = step["fetch"] as? [Int] { expect("\(name), fetch", rules.toFetch().map(\.id), ids) }
   }
 }
 

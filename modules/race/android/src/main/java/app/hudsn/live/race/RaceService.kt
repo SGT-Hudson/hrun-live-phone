@@ -40,6 +40,11 @@ class RaceService : Service(), Script {
   private lateinit var log: RaceLog
   private lateinit var rules: RaceRules
   private lateinit var speaker: Speaker
+  private lateinit var sounds: CheerSounds
+  private lateinit var fetch: CheerFetch
+
+  /** The cheers that the log already has. */
+  private val listed = mutableSetOf<Long>()
 
   /** Null until the phone's safe has given the key. */
   private var exchange: Exchange? = null
@@ -113,9 +118,14 @@ class RaceService : Service(), Script {
 
     if (resumed) log.write("restart", *lastExit(this), "variant" to VARIANT) else log.write("start", "variant" to VARIANT)
     log.write("phone", *phone())
-    rules = RaceRules(now, store.rules) { log.write("done", "id" to it.id, "state" to it.state, "lag" to it.lag) }
+    rules = RaceRules(now, store.rules) { it, isCheer ->
+      log.write("done", (if (isCheer) "cheer" else "id") to it.id, "state" to it.state, "lag" to it.lag)
+    }
     save()
 
+    sounds = CheerSounds(this)
+    fetch = CheerFetch(sounds, ::onSound)
+    listed.clear()
     speaker = Speaker(this, this, ::onVoice)
     stayAwake(store.keepAwake)
     listenToThePhone()
@@ -146,19 +156,19 @@ class RaceService : Service(), Script {
     val exchange = exchange ?: store.exchange().also { exchange = it }
     if (exchange == null) {
       if (store.isKeyLost) return over(UNLINKED, "no key")
-      told = 0
       return onOutcome(Outcome.Failed("no key yet"))
     }
-    told = rules.batch().size
-    val body = Exchange.body(rules.since, rules.batch(), phone.status(running = true, speaker.music))
+    val told = rules.batch()
+    this.told = told
+    val body = Exchange.body(rules.since, told, phone.status(running = true, speaker.music))
     var mine: Exchange.Call? = null
     mine = exchange.ask(body) { outcome -> main.post { if (call === mine) onOutcome(outcome) } }
     call = mine
     main.postDelayed(giveUp, Exchange.LONGEST_MS)
   }
 
-  /** How many reports the call under way carries. */
-  private var told = 0
+  /** What the call under way carries. */
+  private var told = Told(emptyList(), emptyList())
 
   private fun onOutcome(outcome: Outcome) {
     call = null
@@ -178,12 +188,14 @@ class RaceService : Service(), Script {
         }
         RaceStatus.answers = false
       }
+      is Outcome.Sound, Outcome.TooBig -> Unit
       is Outcome.Failed -> {
         log.write("req", "ok" to false, "ms" to took, "why" to outcome.why)
         RaceStatus.answers = false
       }
     }
     save()
+    if (outcome is Outcome.Answered) bring(fresh = true)
     speaker.wake()
     show()
     loopEndedAt = SystemClock.elapsedRealtime()
@@ -194,7 +206,7 @@ class RaceService : Service(), Script {
   private fun onAnswer(answer: Answer, at: Long) {
     val since = rules.since
     rules.answered(turnedAt, at, answer)
-    rules.settled(told)
+    rules.settled(told, answer)
     val server = rules.serverTime(at)
     if (RaceStatus.answeredAt == null) log.write("base", "last" to (since ?: answer.last), "every" to rules.every, "s" to server)
     log.write("req", "ok" to true, "ms" to at - turnedAt, "last" to answer.last, "s" to server)
@@ -204,10 +216,45 @@ class RaceService : Service(), Script {
         if (message.id > since) log.write("msg", "id" to message.id, "p" to message.p, "k" to message.k, "made" to message.made, "s" to server)
       }
     }
+    answer.cheers?.let { list ->
+      sounds.keepOnly(rules.kept())
+      for (cheer in list) if (!cheer.test && listed.add(cheer.id)) log.write("cheer", "cheer" to cheer.id, "made" to cheer.made, "ms" to cheer.ms, "s" to server)
+    }
     answeredAt = at
     RaceStatus.answeredAt = at
     RaceStatus.answers = true
     answer.session?.let(store::describe)
+  }
+
+  // --- the sounds of the cheers ---
+
+  /** Asks for the next one that is missing. None is announced before its sound is on the phone. */
+  private fun bring(fresh: Boolean) {
+    for (cheer in rules.toFetch()) if (sounds.has(cheer.id)) rules.fetched(cheer.id)
+    exchange?.let { fetch.go(it, rules.toFetch(), fresh) }
+  }
+
+  private fun onSound(cheer: Cheer, outcome: Outcome, ms: Long) {
+    if (!working) return
+    val isWhole = sounds.has(cheer.id)
+    if (isWhole) rules.fetched(cheer.id)
+    val why = when (outcome) {
+      is Outcome.Status -> "HTTP ${outcome.code}"
+      is Outcome.Failed -> outcome.why
+      Outcome.TooBig -> "too big"
+      else -> null
+    }
+    if (isWhole || why != null) log.write("sound", "cheer" to cheer.id, "ok" to (why == null), "ms" to ms, "bytes" to sounds.size(cheer.id), "why" to why)
+    if (outcome is Outcome.TooBig) rules.unusable(cheer.id)
+    when ((outcome as? Outcome.Status)?.code) {
+      401 -> return over(UNLINKED)
+      410 -> return over(OVER)
+      404 -> rules.gone(cheer.id)
+    }
+    save()
+    // Without coverage the others would not come either, and on a slow line the race's own calls go first.
+    if (outcome !is Outcome.Failed && ms < CheerFetch.QUICK_MS) bring(fresh = false)
+    speaker.wake()
   }
 
   private fun save() {
@@ -231,7 +278,9 @@ class RaceService : Service(), Script {
 
   override fun ended() = saving { rules.ended(SystemClock.elapsedRealtime()) }
 
-  override fun failed() = saving { rules.failed() }
+  override fun failed() = saving { rules.failed(SystemClock.elapsedRealtime()) }
+
+  override fun stopped() = saving { rules.stopped(SystemClock.elapsedRealtime()) }
 
   private fun <T> saving(what: () -> T): T = what().also { save() }
 
@@ -243,6 +292,7 @@ class RaceService : Service(), Script {
     log.write(
       event,
       "id" to speech?.message?.id,
+      "cheer" to speech?.cheer?.id,
       "what" to speech?.what?.name?.lowercase(),
       "s" to rules.serverTime(SystemClock.elapsedRealtime()),
       "variant" to VARIANT,
@@ -273,6 +323,7 @@ class RaceService : Service(), Script {
     if (!working) return
     log.write("tap", "is" to if (minutes > 0) "mute" else "unmute", "minutes" to minutes)
     saving { if (minutes > 0) rules.mute(SystemClock.elapsedRealtime(), minutes * 60_000L) else rules.unmute() }
+    if (minutes > 0) speaker.hush()
     speaker.wake()
     show()
   }
@@ -299,6 +350,8 @@ class RaceService : Service(), Script {
         Intent.ACTION_SCREEN_ON -> log.write("screen", "is" to "on")
         Intent.ACTION_SCREEN_OFF -> log.write("screen", "is" to "off")
         Intent.ACTION_USER_PRESENT -> log.write("screen", "is" to "unlocked")
+        // Before what sounds goes on through the phone's own speaker.
+        AudioManager.ACTION_AUDIO_BECOMING_NOISY -> speaker.unplugged()
         PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> log.write("saver", "on" to power.isPowerSaveMode)
         else -> log.write("doze", "is" to dozeOf(power))
       }
@@ -333,6 +386,7 @@ class RaceService : Service(), Script {
       if (!working || now == output) return
       output = now
       log.write("audio", "why" to "output", "out" to now)
+      if (now == "speaker") speaker.unplugged()
       show()
     }
   }
@@ -342,6 +396,7 @@ class RaceService : Service(), Script {
       addAction(Intent.ACTION_SCREEN_ON)
       addAction(Intent.ACTION_SCREEN_OFF)
       addAction(Intent.ACTION_USER_PRESENT)
+      addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
       addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
       addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
       if (Build.VERSION.SDK_INT >= 33) addAction(PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED)
@@ -393,7 +448,7 @@ class RaceService : Service(), Script {
   /** «Terminar». The server hears of it from the next call of the linked phone that waits. */
   fun finish() {
     if (!working) return
-    saving { rules.finish() }
+    saving { rules.finish(SystemClock.elapsedRealtime()) }
     store.end()
     log.write("stop", "why" to "asked", "s" to rules.serverTime(SystemClock.elapsedRealtime()))
     leave()
@@ -447,6 +502,7 @@ class RaceService : Service(), Script {
     main.removeCallbacks(giveUp)
     call?.cancel()
     call = null
+    fetch.stop()
     speaker.close()
   }
 

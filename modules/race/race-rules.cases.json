@@ -667,6 +667,582 @@
         {"at": 5000, "began": true},
         {"at": 6000, "finish": true, "says": null, "reports": [[42, 4, null], [43, 4, null]]}
       ]
+    },
+    {
+      "name": "a cheer sounds once its sound is here, and is told with how late the sound itself began",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [7], "says": null},
+        {"at": 6000, "got": [7], "fetch": [], "says": "Ánimo de Pau."},
+        {"at": 7500, "began": true, "cheers": []},
+        {"at": 13500, "ended": true, "cheers": [[7, 1, 5500]], "reports": [], "says": null},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
+      "name": "a server that knows nothing of cheers, or that failed at them, changes nothing",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Una.", "made": 1005000, "expires": 1605000, "valid": 0}], "cheers": null}, "says": "Una.", "cheers": [], "fetch": []},
+        {"at": 6000, "ended": true, "reports": [[42, 1, 1000]], "says": null}
+      ]
+    },
+    {
+      "name": "and what was in the list stays when only that part of an answer fails",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7]},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": null}, "fetch": [], "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "a cheer that cannot be read is left out, and the rest sound",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 6}, {"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [7]},
+        {"at": 7000, "got": [7], "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "every message goes before any cheer",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 44, "every": 5, "msgs": [{"id": 42, "p": 2, "k": "km", "say": "Kilómetro 28.", "made": 1001000, "expires": 1091000, "valid": 0}, {"id": 43, "p": 1, "k": null, "say": "Alguien te espera.", "made": 1002000, "expires": 1602000, "valid": 0}, {"id": 44, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1003000, "expires": 1603000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1000000, "test": false, "heard": false}]}, "got": [7]},
+        {"at": 5000, "says": "Tu copiloto: una."},
+        {"at": 6000, "ended": true, "says": "Alguien te espera."},
+        {"at": 7000, "ended": true, "says": "Kilómetro 28."},
+        {"at": 8000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "a message that arrives does not cut a cheer: it waits, and goes before the next one",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 8000, "answer": {"now": 1008000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1008000, "expires": 1608000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "says": null},
+        {"at": 12000, "ended": true, "says": "Tu copiloto: una."},
+        {"at": 14000, "ended": true, "says": null},
+        {"at": 32000, "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "in their order, and twenty seconds from the end of one to the next",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}, {"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true, "says": null},
+        {"at": 31999, "says": null},
+        {"at": 32000, "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "one whose sound is not here yet does not hold the others",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "fetch": [7, 8], "says": null},
+        {"at": 6000, "got": [8], "fetch": [7], "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "one that is not in the list any more does not sound and nothing is told; back in it, it is fetched again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7]},
+        {"at": 10000, "answer": {"now": 1010000, "last": 41, "every": 5, "msgs": [], "cheers": []}, "says": null, "cheers": []},
+        {"at": 15000, "answer": {"now": 1015000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [7], "says": null},
+        {"at": 16000, "got": [7], "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "one that is taken away while it sounds goes on to its end, and is told",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 41, "every": 5, "msgs": [], "cheers": []}, "says": null},
+        {"at": 12000, "ended": true, "cheers": [[7, 1, 4000]]}
+      ]
+    },
+    {
+      "name": "he finishes while its sender is being announced: it is heard whole, and told, and the one after it is not",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 5500, "answer": {"now": 1005500, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 6500, "began": true},
+        {"at": 12500, "ended": true, "cheers": [[7, 1, 4500]]},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
+      "name": "a sound that the server has no more is forgotten",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "gone": [7], "fetch": [], "says": null, "cheers": []}
+      ]
+    },
+    {
+      "name": "the finish empties the list, and what waited does not sound",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 15000, "answer": {"now": 1015000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 60000, "says": null, "cheers": [[7, 1, 4000]]}
+      ]
+    },
+    {
+      "name": "«Silenciar» holds them back and loses none",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "mute": 5},
+        {"at": 6000, "answer": {"now": 1006000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": null, "cheers": []},
+        {"at": 300000, "answer": {"now": 1300000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": null},
+        {"at": 304999, "says": null},
+        {"at": 305000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "and «Quitar silencio» lets them out",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "mute": 5, "says": null},
+        {"at": 9000, "unmute": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "without headphones none sounds, nor is it lost",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "speaker": true, "says": null, "cheers": []},
+        {"at": 9000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "without coverage the ones that are here sound, after saying that there is none",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "mute": 5},
+        {"at": 306000, "says": "Sin conexión."},
+        {"at": 307000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "one that was recorded without coverage sounds when it is back, however late",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 900000, "says": "Sin conexión."},
+        {"at": 901000, "ended": true},
+        {"at": 1000000, "answer": {"now": 2000000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1100000, "test": false, "heard": false}]}, "says": "Vuelve la conexión."},
+        {"at": 1001000, "ended": true, "says": null},
+        {"at": 1002000, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 1003000, "began": true},
+        {"at": 1009000, "ended": true, "cheers": [[7, 1, 903000]]}
+      ]
+    },
+    {
+      "name": "a report is told until an answer holds it, and one that ends meanwhile is not taken for told",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 13000, "sent": true},
+        {"at": 14000, "answer": {"now": 1014000, "last": 41, "every": 5, "msgs": [], "cheers": null}, "held": true, "cheers": [[7, 1, 4000]]},
+        {"at": 33000, "sent": true, "says": "Ánimo de Marta."},
+        {"at": 34000, "began": true},
+        {"at": 40000, "ended": true},
+        {"at": 41000, "answer": {"now": 1041000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "held": true, "cheers": [[8, 1, 31000]]}
+      ]
+    },
+    {
+      "name": "reports that the server will never take are dropped, or no message would ever arrive",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Una.", "made": 1005000, "expires": 1605000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Una."},
+        {"at": 6000, "ended": true, "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 13000, "ended": true},
+        {"at": 14000, "sent": true, "reports": [[42, 1, 1000]], "cheers": [[7, 1, 5000]]},
+        {"at": 15000, "refused": true, "reports": [], "cheers": []}
+      ]
+    },
+    {
+      "name": "an answer from before the report, with the cheer still in it, does not make it sound again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 13000, "answer": {"now": 1013000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": []},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
+      "name": "the app dies while it sounds: it could not be heard, and does not sound again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 8000, "relaunch": true, "cheers": [[7, 3, null]]},
+        {"at": 9000, "answer": {"now": 1009000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "fetch": [8]},
+        {"at": 9000, "got": [8], "says": null},
+        {"at": 27999, "says": null},
+        {"at": 28000, "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "the app dies while its sender is being announced: nothing of it was heard, and it sounds later",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "relaunch": true, "cheers": []},
+        {"at": 7000, "answer": {"now": 1007000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [7]},
+        {"at": 7000, "got": [7], "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "a relaunch keeps what was not told, what has sounded and the pause between two",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 13000, "relaunch": true, "cheers": [[7, 1, 4000]]},
+        {"at": 14000, "answer": {"now": 1014000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "fetch": [8]},
+        {"at": 14000, "got": [8], "says": null},
+        {"at": 32000, "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "and if the phone was switched off and on, the pause does not last for ever",
+      "steps": [
+        {"at": 900000000, "relaunch": true, "answer": {"now": 901000000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 901000000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 900001000, "began": true},
+        {"at": 900007000, "ended": true},
+        {"at": 5000, "relaunch": true, "answer": {"now": 901100000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 901090000, "test": false, "heard": false}]}, "got": [8], "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "one that is cut while it sounds is told as not heard, and does not come back",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 8000, "failed": true, "cheers": [[7, 3, null]], "says": null},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
+      "name": "one that fails before its sound is tried again, and after three times it is told",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "failed": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 7000, "failed": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 8000, "failed": true, "cheers": [[7, 3, null]], "says": null},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
+      "name": "a message that arrives between two tries goes first",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "failed": true},
+        {"at": 6000, "answer": {"now": 1006000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Tu copiloto: una.", "made": 1006000, "expires": 1606000, "valid": 0}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Tu copiloto: una."},
+        {"at": 7000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "«Repetir» says the last message again, never a cheer",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 12000, "repeat": false},
+        {"at": 13000, "answer": {"now": 1013000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Una.", "made": 1013000, "expires": 1613000, "valid": 0}], "cheers": [{"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [8], "says": "Una."},
+        {"at": 13000, "began": true},
+        {"at": 14000, "ended": true},
+        {"at": 32000, "says": "Ánimo de Marta."},
+        {"at": 33000, "began": true},
+        {"at": 33000, "repeat": true, "says": null},
+        {"at": 39000, "ended": true, "says": "Una."}
+      ]
+    },
+    {
+      "name": "a test never sounds by itself, nor is it fetched in a race",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": true, "heard": false}]}, "got": [7], "fetch": [], "says": null}
+      ]
+    },
+    {
+      "name": "a test that he plays is told each time, and goes with the race that begins",
+      "steps": [
+        {"at": 0, "waited": 41},
+        {"at": 1000, "tested": 7},
+        {"at": 9000, "tested": 7, "cheers": [[7, 1, null], [7, 1, null]]},
+        {"at": 10000, "begin": true, "cheers": [[7, 1, null], [7, 1, null]], "reports": []}
+      ]
+    },
+    {
+      "name": "unlinked before the server knows that it sounded, and linked again: it is told, and it does not sound twice",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 13000, "unlinked": true, "cheers": [[7, 1, 4000]], "says": null},
+        {"at": 40000, "waited": 41},
+        {"at": 41000, "begin": true, "sent": true},
+        {"at": 42000, "answer": {"now": 1042000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "held": true, "got": [7, 8], "fetch": [], "says": "Ánimo de Marta.", "cheers": []}
+      ]
+    },
+    {
+      "name": "unlinked in the middle of a cheer: nobody knows how much was heard, and it does not sound again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 7000, "unlinked": true, "cheers": [[7, 3, null]], "says": null},
+        {"at": 8000, "begin": true},
+        {"at": 9000, "answer": {"now": 1009000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [], "says": null}
+      ]
+    },
+    {
+      "name": "«Terminar» in the middle of a cheer: it has sounded",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 8000, "finish": true, "cheers": [[7, 1, 4000]], "says": null}
+      ]
+    },
+    {
+      "name": "and with the voice silenced, the ones that waited are told as silenced",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}, {"id": 9, "who": "Núria", "say": "Ánimo de Núria.", "ms": 6000, "made": 1003000, "test": true, "heard": false}]}, "got": [7], "mute": 5},
+        {"at": 8000, "finish": true, "cheers": [[7, 4, null], [8, 4, null]]},
+        {"at": 9000, "begin": true},
+        {"at": 9000, "answer": {"now": 1009000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [], "says": null}
+      ]
+    },
+    {
+      "name": "a race begun after another gets the cheers that did not sound, and tells of the ones that did",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 6000, "began": true},
+        {"at": 12000, "ended": true},
+        {"at": 13000, "finish": true},
+        {"at": 40000, "begin": true, "cheers": [[7, 1, 4000]]},
+        {"at": 41000, "answer": {"now": 1041000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Marta", "say": "Ánimo de Marta.", "ms": 6000, "made": 1003000, "test": false, "heard": false}]}, "fetch": [8]},
+        {"at": 41000, "got": [8], "says": "Ánimo de Marta."}
+      ]
+    },
+    {
+      "name": "nobody's cheer begins in the minute after somebody waits at 200 m",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true, "says": null},
+        {"at": 64999, "says": null},
+        {"at": 65000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "the warning at 50 m ends that wait, once it has been said",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true, "says": null},
+        {"at": 40000, "answer": {"now": 1040000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1040000, "expires": 1070000, "valid": 10}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Marta te espera a 50 metros."},
+        {"at": 43000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "or when it is of no use any more",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true, "says": null},
+        {"at": 40000, "answer": {"now": 1040000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1040000, "expires": 1070000, "valid": 10}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}},
+        {"at": 50000, "says": "Ánimo de Pau.", "reports": [[42, 1, 3000], [43, 2, null]]}
+      ]
+    },
+    {
+      "name": "a cheer that sounds goes on when somebody waits at 200 m, and the next one waits",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Núria", "say": "Ánimo de Núria.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7, 8], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 10000, "answer": {"now": 1010000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1010000, "expires": 1070000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Núria", "say": "Ánimo de Núria.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": null},
+        {"at": 22000, "ended": true, "says": "Marta te espera a 200 metros."},
+        {"at": 25000, "ended": true, "says": null},
+        {"at": 69999, "says": null},
+        {"at": 70000, "says": "Ánimo de Núria."}
+      ]
+    },
+    {
+      "name": "of two who wait one after the other, each warning at 50 m ends its own wait",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true},
+        {"at": 25000, "answer": {"now": 1025000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "200m", "say": "Laia te espera a 200 metros.", "made": 1025000, "expires": 1085000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Laia te espera a 200 metros."},
+        {"at": 28000, "ended": true},
+        {"at": 40000, "answer": {"now": 1040000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1040000, "expires": 1070000, "valid": 10}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Marta te espera a 50 metros."},
+        {"at": 43000, "ended": true, "says": null},
+        {"at": 60000, "answer": {"now": 1060000, "last": 45, "every": 5, "msgs": [{"id": 45, "p": 1, "k": "50m", "say": "Laia te espera a 50 metros.", "made": 1060000, "expires": 1090000, "valid": 10}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Laia te espera a 50 metros."},
+        {"at": 63000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "one at 50 m that comes late ends its own wait, which was over, and no other",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true},
+        {"at": 60000, "answer": {"now": 1060000, "last": 43, "every": 5, "msgs": [{"id": 43, "p": 1, "k": "200m", "say": "Laia te espera a 200 metros.", "made": 1060000, "expires": 1120000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Laia te espera a 200 metros."},
+        {"at": 63000, "ended": true},
+        {"at": 70000, "answer": {"now": 1070000, "last": 44, "every": 5, "msgs": [{"id": 44, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1070000, "expires": 1100000, "valid": 10}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "says": "Marta te espera a 50 metros."},
+        {"at": 73000, "ended": true, "says": null},
+        {"at": 119999, "says": null},
+        {"at": 120000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "a warning at 50 m with none before it makes no cheer wait",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "50m", "say": "Marta te espera a 50 metros.", "made": 1005000, "expires": 1035000, "valid": 10}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 50 metros."},
+        {"at": 8000, "ended": true, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "the wait is the same when the voice was silenced",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "mute": 1},
+        {"at": 6000, "answer": {"now": 1006000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1006000, "expires": 1066000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": null, "reports": [[42, 4, null]]},
+        {"at": 10000, "unmute": true, "says": null},
+        {"at": 66000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "and after a relaunch",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1005000, "expires": 1065000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 8000, "ended": true},
+        {"at": 30000, "relaunch": true, "answer": {"now": 1030000, "last": 42, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": null},
+        {"at": 65000, "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "but not if the phone was switched off and on: it would never end",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 500000, "answer": {"now": 1500000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 1, "k": "200m", "say": "Marta te espera a 200 metros.", "made": 1500000, "expires": 1560000, "valid": 30}], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Marta te espera a 200 metros."},
+        {"at": 503000, "ended": true},
+        {"at": 1000, "relaunch": true, "answer": {"now": 1550000, "last": 42, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."}
+      ]
+    },
+    {
+      "name": "one that takes the app down each time it is opened is told at the third, and is not opened again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 60000, "relaunch": true, "answer": {"now": 1060000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "cheers": [], "got": [7], "says": "Ánimo de Pau."},
+        {"at": 120000, "relaunch": true, "answer": {"now": 1120000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "cheers": [], "got": [7], "says": "Ánimo de Pau."},
+        {"at": 180000, "relaunch": true, "cheers": [[7, 3, null]]},
+        {"at": 180000, "answer": {"now": 1180000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Núria", "say": "Ánimo de Núria.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [8]},
+        {"at": 181000, "got": [7, 8], "says": "Ánimo de Núria."}
+      ]
+    },
+    {
+      "name": "the times it took the app down and the times it failed count together",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "failed": true, "says": "Ánimo de Pau."},
+        {"at": 60000, "relaunch": true, "answer": {"now": 1060000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 61000, "failed": true, "cheers": [[7, 3, null]], "says": null}
+      ]
+    },
+    {
+      "name": "beginning again does not begin the count again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 60000, "relaunch": true, "answer": {"now": 1060000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 120000, "relaunch": true},
+        {"at": 120000, "begin": true, "answer": {"now": 1120000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 121000, "failed": true, "cheers": [[7, 3, null]], "says": null}
+      ]
+    },
+    {
+      "name": "a cheer that sounds leaves no count behind",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "failed": true, "says": "Ánimo de Pau."},
+        {"at": 7000, "failed": true, "says": "Ánimo de Pau."},
+        {"at": 9000, "began": true},
+        {"at": 15000, "ended": true, "cheers": [[7, 1, 7000]]},
+        {"at": 16000, "relaunch": true, "cheers": [[7, 1, 7000]]}
+      ]
+    },
+    {
+      "name": "the headphones, «Silenciar» or a call while its sender is being announced do not count as a try",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 6000, "stopped": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 7000, "stopped": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 8000, "stopped": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 9000, "stopped": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 10000, "failed": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 11000, "stopped": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 12000, "failed": true, "cheers": [], "says": "Ánimo de Pau."},
+        {"at": 13000, "failed": true, "cheers": [[7, 3, null]], "says": null}
+      ]
+    },
+    {
+      "name": "while it sounds they end it, as any other failure",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "got": [7], "says": "Ánimo de Pau."},
+        {"at": 7000, "began": true},
+        {"at": 9000, "stopped": true, "cheers": [[7, 3, null]], "says": null},
+        {"at": 60000, "says": null}
+      ]
+    },
+    {
+      "name": "for a message they are a failure like any other",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 42, "every": 5, "msgs": [{"id": 42, "p": 0, "k": null, "say": "Una.", "made": 1005000, "expires": 1605000, "valid": 0}], "cheers": []}, "says": "Una."},
+        {"at": 6000, "stopped": true, "reports": [], "says": "Una."},
+        {"at": 7000, "stopped": true, "reports": [], "says": "Una."},
+        {"at": 8000, "stopped": true, "reports": [[42, 3, null]], "says": null}
+      ]
+    },
+    {
+      "name": "a sound that is too long to be one of ours is told, and not asked for again",
+      "steps": [
+        {"at": 0, "answer": {"now": 1000000, "last": 41, "every": 5, "msgs": [], "cheers": []}},
+        {"at": 5000, "answer": {"now": 1005000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}, {"id": 8, "who": "Núria", "say": "Ánimo de Núria.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": [7, 8]},
+        {"at": 6000, "unusable": [7], "cheers": [[7, 3, null]], "fetch": [8]},
+        {"at": 6500, "got": [8], "says": "Ánimo de Núria."},
+        {"at": 7000, "relaunch": true, "answer": {"now": 1007000, "last": 41, "every": 5, "msgs": [], "cheers": [{"id": 7, "who": "Pau", "say": "Ánimo de Pau.", "ms": 6000, "made": 1002000, "test": false, "heard": false}]}, "fetch": []}
+      ]
     }
   ],
   "clock": [

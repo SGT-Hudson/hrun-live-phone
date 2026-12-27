@@ -3,14 +3,19 @@ import AVFoundation
 /// What the voice asks for each time it is free, and what it tells back. Called on the main thread.
 protocol Script: AnyObject {
   func ready() -> Bool
+  /// Whether `next` would be a cheer, whose recording is opened before the music is lowered for it.
+  func isCheerNext() -> Bool
   func next() -> Speech?
+  /// It sounds from now on: of a cheer, the recording, and not who it is of.
   func began()
   func ended()
   func failed()
+  /// The headphones, «Silenciar» or a call have stopped it.
+  func stopped()
 }
 
-/// One sentence and no more: «Probar la voz», and the goodbye of a race that ends by itself. `then` gets
-/// `said` or `failed`, once.
+/// One sentence and no more: «Probar la voz», a test cheer, and the goodbye of a race that ends by itself.
+/// `then` gets `said` or `failed`, once.
 final class OneSentence: Script {
   /// For a voice that never answers. In the middle of a call it would wait for its end.
   static let longestS = 20.0
@@ -18,27 +23,34 @@ final class OneSentence: Script {
   /// Whoever makes it keeps it here, and has to close it.
   var speaker: Speaker?
   private let text: String
+  private let cheer: Cheer?
   private var given = false
   private var over = false
+  private(set) var begun = false
   private let then: (String) -> Void
 
-  init(_ text: String, then: @escaping (String) -> Void) {
+  init(_ text: String, cheer: Cheer? = nil, then: @escaping (String) -> Void) {
     self.text = text
+    self.cheer = cheer
     self.then = then
   }
 
   func ready() -> Bool { !given }
 
+  func isCheerNext() -> Bool { !given && cheer != nil }
+
   func next() -> Speech? {
     given = true
-    return Speech(what: .message, text: text, message: nil)
+    return Speech(what: cheer == nil ? .message : .cheer, text: text, message: nil, cheer: cheer)
   }
 
-  func began() {}
+  func began() { begun = true }
 
   func ended() { finish("said") }
 
   func failed() { finish("failed") }
+
+  func stopped() { finish("failed") }
 
   private func finish(_ how: String) {
     guard !over else { return }
@@ -70,11 +82,16 @@ enum VoiceVariant: String {
 /// but mixing, without lowering anything.
 ///
 /// The variant only changes how the sound is made. The rest is the same for the three.
+///
+/// A cheer is who it is of, said by the voice, and then its recording: one thing for the music, which comes back
+/// at the end. The recording sounds in the same way in the three, through an `AVAudioPlayer` on the same session.
+///
 /// `ios-tests/check-speaker.sh` runs this file on Linux against stand-ins for Apple's frameworks: that
 /// proves the bookkeeping, not that iOS behaves like them.
 ///
-/// `report` gets what happens, to be logged: `voice`, `say`, `said`, `sayfail` and `audio`.
-final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+/// `report` gets what happens, to be logged: `voice`, `say`, `said`, `sayfail` and `audio`, and `play`, `played`
+/// and `playfail` for the recording of a cheer.
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
   typealias Report = (_ event: String, _ speech: Speech?, _ fields: [String: Any?]) -> Void
 
   /// B and C: a message that has not ended this long after the end of the sound it has been given is
@@ -82,6 +99,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   private static let marginS = 10.0
   /// A: one that does not start, or does not end once started, in this long.
   private static let silentVoiceS = 30.0
+  /// The server takes no recording longer than 15.5 s.
+  static let longestSoundS = 16.0
+  private static let longestOpeningS = 5.0
   /// Not at once: the audio may be coming back.
   private static let againS = 1.0
   /// In a call, or something like it. When it ends iOS says so, but not always.
@@ -97,6 +117,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   private let session = AVAudioSession.sharedInstance()
   private weak var script: Script?
   private let report: Report
+  private let sounds: CheerSounds
   /// B and C.
   private var engine: Engine?
 
@@ -104,6 +125,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   /// A: what is being said. A late word about an earlier one is not about it.
   private var utterance: AVSpeechUtterance?
   private var begun = false
+  /// The recording of the cheer that is being announced, or that sounds since `soundSince`.
+  private var sound: AVAudioPlayer?
+  private var soundSince: DispatchTime?
   private var alarm = 0
   private var musicBefore = false
   private var active = false
@@ -120,9 +144,10 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
   private var observers: [NSObjectProtocol] = []
   private var engineObserver: NSObjectProtocol?
 
-  init(variant: VoiceVariant, script: Script, report: @escaping Report) {
+  init(variant: VoiceVariant, script: Script, sounds: CheerSounds, report: @escaping Report) {
     self.variant = variant
     self.script = script
+    self.sounds = sounds
     self.report = { event, speech, fields in
       report(event, speech, fields.merging(["variant": variant.rawValue]) { own, _ in own })
     }
@@ -175,15 +200,23 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     guard !closed, current == nil else { return }
     guard let script, script.ready() else { return deactivate(triesLeft: 3) }
     guard !held else { return }
-    if !active {
-      // Asked before activating: afterwards the music is already low.
-      musicBefore = session.isOtherAudioPlaying
-      active = activate()
-      guard !held else { return }
-    }
+    // Asked before activating: afterwards the music is already low.
+    if !active { musicBefore = session.isOtherAudioPlaying }
+    guard script.isCheerNext() || lower() else { return }
     guard let speech = script.next() else { return deactivate(triesLeft: 3) }
     current = speech
     begun = false
+    // Before anything is heard: one that cannot be played is not announced either.
+    if let cheer = speech.cheer { open(cheer, of: speech) } else { say(speech) }
+  }
+
+  /// The music goes down. False when a call has the audio, and nothing is to be said.
+  private func lower() -> Bool {
+    if !active { active = activate() }
+    return !held
+  }
+
+  private func say(_ speech: Speech) {
     let utterance = AVSpeechUtterance(string: speech.text)
     utterance.voice = voice
     if engine == nil {
@@ -193,6 +226,18 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     } else {
       render(utterance, of: speech)
     }
+  }
+
+  /// The headphones have gone: a cheer does not go on through the phone's own speaker. A message is over too soon
+  /// to matter.
+  func unplugged() {
+    if let speech = current, speech.cheer != nil { onFailed(speech, "no headphones", ofSound: true, stopped: true) }
+  }
+
+  /// «Silenciar» with a cheer in the middle: it has been heard. One that was only being announced waits.
+  func hush() {
+    guard let speech = current, speech.cheer != nil else { return }
+    soundSince == nil ? onFailed(speech, "muted", ofSound: true, stopped: true) : onPlayed(speech)
   }
 
   func close() {
@@ -206,6 +251,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     rendering = nil
     utterance = nil
     current = nil
+    stopSound()
     synthesizer.stopSpeaking(at: .immediate)
     engine?.stop()
     // The mixing session of C is let go as well.
@@ -230,25 +276,33 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
   private func onBegan(_ speech: Speech, _ fields: [String: Any?] = [:]) {
     begun = true
-    script?.began()
+    if speech.cheer == nil { script?.began() }
     report("say", speech, sayFields().merging(fields) { _, new in new })
   }
 
   private func onEnded(_ speech: Speech) {
+    if speech.cheer != nil {
+      report("said", speech, [:])
+      return play(speech)
+    }
     script?.ended()
     report("said", speech, [:])
     forget()
     wake()
   }
 
-  /// The script decides whether it is worth another try. `broken`: it would fail in the same way.
-  private func onFailed(_ speech: Speech, _ why: String, _ fields: [String: Any?] = [:], broken: Bool = false) {
-    let started = begun
+  /// The script decides whether it is worth another try. `broken`: it would fail in the same way. `ofSound`: there
+  /// is nothing wrong with the voice, and the log does not say `sayfail`. `stopped`: nor with the recording.
+  private func onFailed(
+    _ speech: Speech, _ why: String, _ fields: [String: Any?] = [:], broken: Bool = false, ofSound: Bool = false, stopped: Bool = false
+  ) {
+    let ofSound = ofSound || soundSince != nil
+    let started = ofSound ? soundSince != nil : begun
     forget()
     synthesizer.stopSpeaking(at: .immediate)
     engine?.stopSpeech()
-    script?.failed()
-    report("sayfail", speech, fields.merging(["why": why, "started": started]) { own, _ in own })
+    stopped ? script?.stopped() : script?.failed()
+    report(ofSound ? "playfail" : "sayfail", speech, fields.merging(["why": why, "started": started]) { own, _ in own })
     if broken { rebuild() }
     // The music comes back meanwhile.
     deactivate(triesLeft: 3)
@@ -259,7 +313,97 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     rendering = nil
     utterance = nil
     current = nil
+    stopSound()
     alarm += 1
+  }
+
+  // MARK: - The recording of a cheer
+
+  /// Gets it ready, and then its sender is announced. It is a matter of milliseconds, but the file is somebody else's: the
+  /// first time it is opened on another thread, and not waited for for ever. Then again on this one: no document says on
+  /// which thread a player tells its delegate that it has finished.
+  private func open(_ cheer: Cheer, of speech: Speech) {
+    alarm += 1
+    let mine = alarm
+    let sounds = sounds
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let data = sounds.read(cheer.id)
+      let why = data.map(Self.trouble) ?? "open: no file"
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.alarm == mine, self.current != nil else { return }
+        self.alarm += 1
+        if let why { return self.onFailed(speech, why, ofSound: true) }
+        guard self.lower() else { return self.onFailed(speech, "interrupted", ofSound: true, stopped: true) }
+        guard let sound = data.flatMap({ try? AVAudioPlayer(data: $0) }), sound.prepareToPlay() else {
+          return self.onFailed(speech, "open: not prepared", ofSound: true)
+        }
+        sound.delegate = self
+        self.sound = sound
+        self.say(speech)
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.longestOpeningS) { [weak self] in
+      guard let self, self.alarm == mine, self.current != nil else { return }
+      self.onFailed(speech, "open: too long", ofSound: true)
+    }
+  }
+
+  /// Why it cannot be played, or nil. Not `prepareToPlay`, which activates the session and lowers the music.
+  private static func trouble(_ data: Data) -> String? {
+    do {
+      _ = try AVAudioPlayer(data: data)
+      return nil
+    } catch {
+      return "open: \((error as NSError).code)"
+    }
+  }
+
+  private func play(_ speech: Speech) {
+    // Whatever the voice still says of the sentence is of no interest.
+    utterance = nil
+    rendering = nil
+    alarm += 1
+    let mine = alarm
+    // Written down before the first sound: if the app dies in the middle, it does not sound twice.
+    script?.began()
+    soundSince = .now()
+    guard let sound, sound.play() else { return onFailed(speech, "it does not play") }
+    report("play", speech, sayFields())
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.longestSoundS) { [weak self] in
+      guard let self, self.alarm == mine, let sound = self.sound else { return }
+      sound.currentTime > 0 ? self.onPlayed(speech) : self.onFailed(speech, "it does not sound")
+    }
+  }
+
+  private func onPlayed(_ speech: Speech) {
+    script?.ended()
+    let ms = soundSince.map { Int((DispatchTime.now().uptimeNanoseconds - $0.uptimeNanoseconds) / 1_000_000) }
+    report("played", speech, ["ms": ms])
+    forget()
+    wake()
+  }
+
+  private func stopSound() {
+    sound?.delegate = nil
+    sound?.stop()
+    sound = nil
+    soundSince = nil
+  }
+
+  /// `false`: what is in the file could not be played to its end.
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully ok: Bool) {
+    onMain(player) { speaker, speech in ok ? speaker.onPlayed(speech) : speaker.onFailed(speech, "not played to the end") }
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    onMain(player) { speaker, speech in speaker.onFailed(speech, "decode \((error as NSError?)?.code ?? 0)") }
+  }
+
+  private func onMain(_ player: AVAudioPlayer, _ then: @escaping (Speaker, Speech) -> Void) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.sound === player, let speech = self.current else { return }
+      then(self, speech)
+    }
   }
 
   // MARK: - The session
@@ -410,7 +554,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     active = false
     warm = false
     hold()
-    if let speech = current { onFailed(speech, "interrupted") }
+    if let speech = current { onFailed(speech, "interrupted", stopped: true) }
   }
 
   private func onReset() {

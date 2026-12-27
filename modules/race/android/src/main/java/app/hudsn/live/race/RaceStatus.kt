@@ -15,4 +15,11 @@ object RaceStatus {
 
   /** «Probar la voz»: `speaking`, `said` or `failed`; null before the first try. */
   @Volatile var trial: String? = null
+
+  /** The test cheers that wait in «Antes de salir», as the server gives them. */
+  @Volatile var tests: List<Cheer> = emptyList()
+
+  /** The one that sounds now, and the last one that could not. */
+  @Volatile var playing: Long? = null
+  @Volatile var unheard: Long? = null
 }

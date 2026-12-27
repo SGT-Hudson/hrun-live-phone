@@ -111,6 +111,26 @@ test("a repeat is not a second message, nor changes how late the first was", () 
   assert.deepEqual(phone.summary().messages.map(({ startedMs, finishedMs }) => [startedMs, finishedMs]), [[2000, 7000]]);
 });
 
+test("the voice cheers are told apart from the messages", () => {
+  const phone = new Phone().start().quiet(0, 10 * MINUTE).said(101, MINUTE);
+  const cheer = (id: number, at: number, ms = 6000) => phone.write(at + SECOND, "cheer", { cheer: id, made: START + at, ms, s: START + at + SECOND });
+  cheer(7, MINUTE).write(MINUTE + 2 * SECOND, "sound", { cheer: 7, ok: false, why: "HTTP 503" }).write(MINUTE + 6 * SECOND, "sound", { cheer: 7, ok: true, ms: 300, bytes: 40_000 })
+    .write(MINUTE + 8 * SECOND, "say", { cheer: 7, what: "cheer", s: START + MINUTE + 8 * SECOND, music: true, focus: true, vol: 60, out: "bluetooth" })
+    .write(MINUTE + 10 * SECOND, "play", { cheer: 7, what: "cheer", s: START + MINUTE + 10 * SECOND }).write(MINUTE + 16 * SECOND, "done", { cheer: 7, state: 1, lag: 10_000 });
+  cheer(101, 2 * MINUTE).write(2 * MINUTE + 9 * SECOND, "playfail", { cheer: 101, why: "no headphones", started: true }).write(2 * MINUTE + 9 * SECOND, "done", { cheer: 101, state: 3 });
+  cheer(9, 3 * MINUTE).stop(10 * MINUTE);
+  assert.deepEqual(phone.summary().messages.map(({ id, fate, startedMs }) => [id, fate, startedMs]), [[101, "said", 2000]]);
+  assert.deepEqual(phone.summary().cheers.map(({ id, fate, broughtMs, startedMs, why }) => [id, fate, broughtMs, startedMs, why]), [
+    [7, "said", 6000, 10_000, ["HTTP 503"]], [101, "failed", null, null, ["no headphones"]], [9, "lost", null, null, []],
+  ]);
+  const report = writeReport(phone.log);
+  assert.match(report, /1 de 1 mensaje dicho\.\n/);
+  assert.match(report, /Ánimos de voz: 1 de 3 sonaron\n/);
+  assert.match(report, /- 7 \(6 s\), grabado a las 08:31:00: bajado 6 s, sonó 10 s \(HTTP 503\)\n/);
+  assert.match(report, /- 9 \(6 s\), .*: sin bajar, no sonó: lo quitaron, o la carrera acabó antes\n/);
+  assert.doesNotMatch(writeReport(new Phone().start().quiet(0, MINUTE).stop(MINUTE).log), /ánimo/i);
+});
+
 test("a phone that closes the app and brings it back", () => {
   const phone = new Phone().start().quiet(0, 2 * MINUTE).write(4 * MINUTE, "restart", { exit: 3, detail: "" }).quiet(4 * MINUTE, 6 * MINUTE).stop(6 * MINUTE);
   const { closed, silences, stopped, ended } = phone.summary();

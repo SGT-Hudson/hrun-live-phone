@@ -28,7 +28,7 @@ const weights = [
 const config: ExpoConfig = {
   name,
   slug: "hrun-live-voz",
-  version: "0.9.1",
+  version: "0.10.0",
   scheme: "hrunlive",
   orientation: "portrait",
   platforms: ["android", "ios"],
@@ -48,7 +48,7 @@ const config: ExpoConfig = {
   ],
   android: {
     package: id,
-    versionCode: 2,
+    versionCode: 3,
     allowBackup: false,
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive.png",

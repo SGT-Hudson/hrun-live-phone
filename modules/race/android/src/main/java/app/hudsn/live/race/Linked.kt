@@ -14,6 +14,8 @@ class Linked(context: Context) {
   private var asking = false
   private var leaving = false
   private val again = Runnable { leave() }
+  private val sounds = CheerSounds(context)
+  private val fetch = CheerFetch(sounds, ::onSound)
 
   /**
    * Linked and waiting: the copilot's page shows it, the screen learns whether the server answers, and what
@@ -35,12 +37,15 @@ class Linked(context: Context) {
       main.post {
         asking = false
         // A race that began meanwhile has the reports now, and another link its own key.
-        if (!isRacing(store) && store.isLinked(exchange)) onOutcome(store, rules, told.size, outcome)
+        if (!isRacing(store) && store.isLinked(exchange)) onOutcome(store, told, outcome)
+        if (outcome is Outcome.Answered) bring(fresh = true)
       }
     }
   }
 
-  private fun onOutcome(store: RaceStore, rules: RaceRules, told: Int, outcome: Outcome) {
+  private fun onOutcome(store: RaceStore, told: Told, outcome: Outcome) {
+    // Read again: a test cheer may have sounded meanwhile.
+    val rules = RaceRules(SystemClock.elapsedRealtime(), store.rules)
     RaceStatus.answers = outcome is Outcome.Answered
     val code = (outcome as? Outcome.Status)?.code
     when {
@@ -49,18 +54,56 @@ class Linked(context: Context) {
         outcome.answer.session?.let(store::describe)
         // A race that begins without coverage asks from here.
         rules.waited(outcome.answer.last)
+        outcome.answer.cheers?.let { list ->
+          RaceStatus.tests = list.filter { it.test }
+          sounds.keepOnly(RaceStatus.tests.map { it.id }.toSet())
+        }
       }
-      code == 401 -> return store.forget(RaceService.UNLINKED)
-      code == 410 -> return store.forget(RaceService.OVER)
+      code == 401 -> return forget(store, RaceService.UNLINKED)
+      code == 410 -> return forget(store, RaceService.OVER)
     }
     if (outcome is Outcome.Answered || code == 400) {
-      rules.settled(told)
+      rules.settled(told, (outcome as? Outcome.Answered)?.answer)
       store.rules = rules.saved()
     }
   }
 
+  private fun forget(store: RaceStore, why: String) {
+    rest()
+    store.forget(why)
+  }
+
+  /** The sounds of the test cheers, before he can play them. */
+  private fun bring(fresh: Boolean) {
+    val store = RaceStore(context)
+    if (isRacing(store) || store.session == null) return
+    store.exchange()?.let { exchange -> fetch.go(exchange, RaceStatus.tests.filter { !sounds.has(it.id) }, fresh) }
+  }
+
+  private fun onSound(cheer: Cheer, outcome: Outcome, @Suppress("UNUSED_PARAMETER") ms: Long) {
+    if ((outcome as? Outcome.Status)?.code == 404) RaceStatus.tests = RaceStatus.tests.filter { it.id != cheer.id }
+    if (outcome !is Outcome.Failed) bring(fresh = false)
+  }
+
+  /** A test cheer has sounded, and who sent it sees so. */
+  fun tested(id: Long) {
+    RaceStatus.tests = RaceStatus.tests.map { if (it.id == id) it.copy(heard = true) else it }
+    val store = RaceStore(context)
+    if (isRacing(store) || store.session == null) return
+    store.rules = RaceRules(SystemClock.elapsedRealtime(), store.rules).apply { tested(id) }.saved()
+    ask()
+  }
+
+  /** The tests are for before the race, and of this link. */
+  fun rest() {
+    fetch.stop()
+    RaceStatus.tests = emptyList()
+    RaceStatus.unheard = null
+  }
+
   /** «Desenlazar este móvil»: it is not linked from now on, and the server hears of it as soon as it can. */
   fun unlink() {
+    rest()
     RaceStore(context).unlink()
     leave()
   }

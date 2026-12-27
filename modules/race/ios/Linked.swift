@@ -10,6 +10,7 @@ final class Linked {
   private var asking = false
   private var leaving = false
   private var again: DispatchWorkItem?
+  private lazy var fetch = CheerFetch(RaceStore.sounds) { [weak self] in self?.onSound($0, $1, $2) }
 
   /// Linked and waiting: the copilot's page shows it, the screen learns whether the server answers, and what
   /// the last race had not told yet goes with it.
@@ -18,47 +19,89 @@ final class Linked {
     guard !asking, !isRacing, store.session != nil else { return }
     guard let exchange = store.exchange() else {
       // If it is only for now, the screen asks again in a while.
-      if store.isKeyLost { store.forget(.unlinked) }
+      if store.isKeyLost { forget(store, .unlinked) }
       return
     }
-    let rules = RaceRules(at: BootClock.elapsed(), saved: store.rules)
-    let told = rules.batch()
+    let told = RaceRules(at: BootClock.elapsed(), saved: store.rules).batch()
     asking = true
-    exchange.ask(Exchange.body(since: nil, reports: told, status: Phone.status(running: false))) { outcome in
+    exchange.ask(Exchange.body(since: nil, told: told, status: Phone.status(running: false))) { outcome in
       self.asking = false
       // A race that began meanwhile has the reports now, and another link its own key.
       guard !self.isRacing, store.isLinked(exchange) else { return }
-      self.onOutcome(outcome, store, rules, told: told.count)
+      self.onOutcome(outcome, store, told)
     }
   }
 
-  private func onOutcome(_ outcome: Outcome, _ store: RaceStore, _ rules: RaceRules, told: Int) {
+  private func onOutcome(_ outcome: Outcome, _ store: RaceStore, _ told: Told) {
+    // Read again: a test cheer may have sounded meanwhile.
+    let rules = RaceRules(at: BootClock.elapsed(), saved: store.rules)
     var settled = false
-    var answers = false
+    var answer: Answer?
     switch outcome {
-    case let .answered(answer):
-      answers = true
+    case let .answered(one):
+      answer = one
       settled = true
-      answer.session.map(store.describe)
+      one.session.map(store.describe)
       // A race that begins without coverage asks from here.
-      rules.waited(answer.last)
-    case .status(401): return store.forget(.unlinked)
-    case .status(410): return store.forget(.over)
+      rules.waited(one.last)
+    case .status(401): return forget(store, .unlinked)
+    case .status(410): return forget(store, .over)
     case .status(400): settled = true
     default: break
     }
     RaceStatus.shared.change {
-      $0.answers = answers
-      if answers { $0.answeredAt = BootClock.elapsed() }
+      $0.answers = answer != nil
+      if answer != nil { $0.answeredAt = BootClock.elapsed() }
+      if let list = answer?.cheers { $0.tests = list.filter(\.test) }
     }
     if settled {
-      rules.settled(told)
+      rules.settled(told, answer)
       store.rules = rules.saved()
+    }
+    if answer?.cheers != nil { RaceStore.sounds.keepOnly(Set(RaceStatus.shared.read().tests.map(\.id))) }
+    if answer != nil { bring(fresh: true) }
+  }
+
+  private func forget(_ store: RaceStore, _ why: RaceStore.End) {
+    rest()
+    store.forget(why)
+  }
+
+  /// The sounds of the test cheers, before he can play them.
+  private func bring(fresh: Bool) {
+    guard !isRacing, let exchange = RaceStore().exchange() else { return }
+    fetch.go(exchange, RaceStatus.shared.read().tests.filter { !RaceStore.sounds.has($0.id) }, fresh: fresh)
+  }
+
+  private func onSound(_ cheer: Cheer, _ outcome: Outcome, _: Int) {
+    if case .status(404) = outcome { RaceStatus.shared.change { $0.tests.removeAll { $0.id == cheer.id } } }
+    if case .failed = outcome { return }
+    bring(fresh: false)
+  }
+
+  /// A test cheer has sounded, and who sent it sees so.
+  func tested(_ id: Int) {
+    RaceStatus.shared.change { fields in fields.tests = fields.tests.map { $0.id == id ? $0.asHeard : $0 } }
+    let store = RaceStore()
+    guard !isRacing, store.session != nil else { return }
+    let rules = RaceRules(at: BootClock.elapsed(), saved: store.rules)
+    rules.tested(id)
+    store.rules = rules.saved()
+    ask()
+  }
+
+  /// The tests are for before the race, and of this link.
+  func rest() {
+    fetch.stop()
+    RaceStatus.shared.change {
+      $0.tests = []
+      $0.unheard = nil
     }
   }
 
   /// «Desenlazar este móvil»: it is not linked from now on, and the server hears of it as soon as it can.
   func unlink() {
+    rest()
     RaceStore().leave()
     leave()
   }

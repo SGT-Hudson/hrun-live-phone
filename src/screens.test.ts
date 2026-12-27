@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { RaceChecks } from "../modules/race";
 import { checklist } from "./checklist.ts";
+import { cheerLines } from "./cheers.ts";
 import { cleanCode, codeOfLink, showCode } from "./code.ts";
 import { pair } from "./pair.ts";
 import { onLink, raceState, screenOf } from "./screen.ts";
@@ -120,11 +121,26 @@ test("pairing", async () => {
 });
 
 const IPHONE: RaceChecks = {
-  output: "bluetooth", outputName: "AirPods", music: false, volume: 60, saver: false, plugged: false, trial: null, location: "granted", notices: null, exempt: null,
+  output: "bluetooth", outputName: "AirPods", music: false, volume: 60, saver: false, plugged: false, trial: null, cheers: [], location: "granted", notices: null, exempt: null,
 };
 const ANDROID: RaceChecks = { ...IPHONE, location: null, notices: true, exempt: true };
 const FINE = { answers: true, battery: 90 };
 const row = (rows: ReturnType<typeof checklist>, title: string) => rows.find((one) => one.title === title);
+
+test("the test cheers, and what each one's button does", () => {
+  // 8:05 in Madrid.
+  const cheer = { who: "Marta", ms: 6400, made: Date.UTC(2027, 2, 14, 7, 5), heard: false, is: "ready" } as const;
+  const lines = cheerLines([
+    { ...cheer, id: 1 }, { ...cheer, id: 2, who: "Pau", ms: 15_500, heard: true }, { ...cheer, id: 3, is: "coming" }, { ...cheer, id: 4, is: "playing" }, { ...cheer, id: 5, ms: 700, is: "failed" },
+  ]);
+  assert.deepEqual(lines.map(({ id, title, text, wrong, button }) => [id, title, text, wrong, button]), [
+    [5, "Ánimo de prueba de Marta", "No se ha podido oír: prueba otra vez", true, "play"],
+    [4, "Ánimo de prueba de Marta", "Sonando…", false, "stop"],
+    [3, "Ánimo de prueba de Marta", "0:06 · bajando…", false, null],
+    [2, "Ánimo de prueba de Pau", "0:15 · ya ha sonado", false, "play"],
+    [1, "Ánimo de prueba de Marta", "0:06 · grabado a las 8:05", false, "play"],
+  ]);
+});
 
 test("the checklist of each phone, in the order of the drawing", () => {
   assert.deepEqual(checklist(FINE, IPHONE, null).map(({ title }) => title), ["Auriculares", "Música", "Voz", "Conexión", "Batería", "Ahorro de batería", "Ubicación"]);

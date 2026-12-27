@@ -38,6 +38,19 @@ export interface RaceStatus {
   version: string;
 }
 
+/** A voice cheer that somebody recorded before the start, for him to try the sound. */
+export interface TestCheer {
+  id: number;
+  who: string;
+  /** How long it lasts. */
+  ms: number;
+  /** When it was recorded, by the server's clock. */
+  made: number;
+  heard: boolean;
+  /** `coming`: its sound is not on the phone yet. */
+  is: "coming" | "ready" | "playing" | "failed";
+}
+
 /** What the checklist looks at. Null where the phone has no such thing. */
 export interface RaceChecks {
   output: RaceStatus["output"];
@@ -49,6 +62,7 @@ export interface RaceChecks {
   saver: boolean;
   plugged: boolean;
   trial: "speaking" | "said" | "failed" | null;
+  cheers: TestCheer[];
   /** iPhone. */
   location: "granted" | "denied" | "ask" | null;
   /** Android: notifications, and being left out of the battery saving. */
@@ -70,6 +84,8 @@ interface RaceModule {
   /** Zero minutes brings the voice back. */
   mute(minutes: number): Promise<void>;
   testVoice(): Promise<void>;
+  /** Plays a test cheer as in the race, who it is of and then its sound; the one that sounds is stopped. */
+  playTest(id: number): Promise<void>;
   status(): RaceStatus;
   checks(): RaceChecks;
   /** The whole log of the last race, one JSON object per line; empty when there is none. */

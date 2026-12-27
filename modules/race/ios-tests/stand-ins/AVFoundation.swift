@@ -37,6 +37,12 @@ public enum Fake {
   public nonisolated(unsafe) static var writeCallsDelegate = false
   public nonisolated(unsafe) static var engines: [AVAudioEngine] = []
   public nonisolated(unsafe) static var players: [AVAudioPlayerNode] = []
+  /// The recordings that were opened. Each lasts a tenth of a second, unless it hangs: then it goes on for ever.
+  public nonisolated(unsafe) static var sounds: [AVAudioPlayer] = []
+  public nonisolated(unsafe) static var soundHangs = false
+  /// How long it takes to open a file away from the main thread, and whether each opening was on it.
+  public nonisolated(unsafe) static var openingS = 0.0
+  public nonisolated(unsafe) static var openings: [Bool] = []
 
   public static func reset() {
     calls = []
@@ -52,6 +58,10 @@ public enum Fake {
     writeCallsDelegate = false
     engines = []
     players = []
+    sounds = []
+    soundHangs = false
+    openingS = 0
+    openings = []
     AVAudioSession.shared.active = false
   }
 
@@ -500,13 +510,70 @@ open class AVAudioSession: NSObject {
       return
     }
     let running = Fake.engines.filter(\.isRunning)
+    let sounding = Fake.sounds.filter(\.isPlaying)
     self.active = false
     Fake.call("session inactive\(options.contains(.notifyOthersOnDeactivation) ? " notify" : "")")
-    if !running.isEmpty || Fake.busy > 0 {
+    if !running.isEmpty || !sounding.isEmpty || Fake.busy > 0 {
       Fake.busy = max(0, Fake.busy - 1)
       running.forEach { $0.isRunning = false }
       throw NSError(domain: NSOSStatusErrorDomain, code: 560_030_580)
     }
+  }
+}
+
+// MARK: - A recording
+
+/// The methods are `optional` in Apple's protocol.
+public protocol AVAudioPlayerDelegate: AnyObject {
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool)
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?)
+}
+
+open class AVAudioPlayer: NSObject {
+  /// `unowned(unsafe) var delegate: (any AVAudioPlayerDelegate)? { get set }`
+  public weak var delegate: (any AVAudioPlayerDelegate)?
+  /// `var isPlaying: Bool { get }`
+  public private(set) var isPlaying = false
+  private var since: Date?
+
+  /// `var currentTime: TimeInterval { get set }`
+  public var currentTime: TimeInterval { since.map { Date().timeIntervalSince($0) } ?? 0 }
+
+  /// `init(data: Data) throws`. Here the text `bad` is a file that cannot be opened.
+  public init(data: Data) throws {
+    super.init()
+    Fake.openings.append(Thread.isMainThread)
+    if !Thread.isMainThread { Thread.sleep(forTimeInterval: Fake.openingS) }
+    if data == Data("bad".utf8) { throw NSError(domain: NSOSStatusErrorDomain, code: 1_954_115_647) }
+    if Thread.isMainThread { Fake.sounds.append(self) }
+  }
+
+  /// `func prepareToPlay() -> Bool`: «this method activates the audio session» [doc].
+  @discardableResult
+  public func prepareToPlay() -> Bool {
+    if !AVAudioSession.shared.active { Fake.call("sound prepared WITHOUT SESSION") }
+    return true
+  }
+
+  /// `func play() -> Bool`
+  @discardableResult
+  public func play() -> Bool {
+    Fake.call("sound play\(AVAudioSession.shared.active ? "" : " WITHOUT SESSION")")
+    isPlaying = true
+    since = Date()
+    guard !Fake.soundHangs else { return true }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [weak self] in
+      guard let self, self.isPlaying else { return }
+      self.isPlaying = false
+      self.delegate?.audioPlayerDidFinishPlaying(self, successfully: true)
+    }
+    return true
+  }
+
+  /// `func stop()`: the delegate is not told [doc: only «when a sound finishes playing»].
+  public func stop() {
+    if isPlaying { Fake.call("sound stop") }
+    isPlaying = false
   }
 }
 

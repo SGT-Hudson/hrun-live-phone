@@ -50,7 +50,8 @@ final class RaceStore {
     let before = exchange()
     try Vault.write(key, .key)
     if let before { wait(for: before) }
-    rules = nil
+    rules = RaceRules.unlinked(rules)
+    Self.sounds.clear()
     defaults.set(address, forKey: "race.address")
     defaults.set(session, forKey: "race.session")
     defaults.set(code, forKey: "race.code")
@@ -109,7 +110,8 @@ final class RaceStore {
 
   private func drop(_ why: End?) {
     Vault.erase(.key)
-    rules = nil
+    rules = RaceRules.unlinked(rules)
+    Self.sounds.clear()
     defaults.removeObject(forKey: "race.session")
     defaults.set(false, forKey: "race.running")
     defaults.set(why?.rawValue, forKey: "race.ended")
@@ -128,7 +130,10 @@ final class RaceStore {
     for one in old { try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(one)) }
   }
 
-  func end() { defaults.set(false, forKey: "race.running") }
+  func end() {
+    defaults.set(false, forKey: "race.running")
+    Self.sounds.clear()
+  }
 
   private static let logs = 3
 
@@ -141,6 +146,8 @@ final class RaceStore {
     try? place.setResourceValues(values)
     return place
   }()
+
+  static let sounds = CheerSounds(folder: folder.appendingPathComponent("cheers"))
 
   private static let rulesFile = folder.appendingPathComponent("rules.json")
 }
@@ -162,6 +169,11 @@ final class RaceStatus {
     var answers: Bool?
     /// «Probar la voz»: `speaking`, `said` or `failed`; nil before the first try.
     var trial: String?
+    /// The test cheers that wait in «Antes de salir», as the server gives them.
+    var tests: [Cheer] = []
+    /// The one that sounds now, and the last one that could not.
+    var playing: Int?
+    var unheard: Int?
     /// In a race: nothing that is given to the voice is heard.
     var voiceFails = false
     /// As it was when the voice last sounded. At any other moment iOS gives an old one.

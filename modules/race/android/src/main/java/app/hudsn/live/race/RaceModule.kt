@@ -24,6 +24,9 @@ class RaceModule : Module() {
   private val linked by lazy { Linked(context) }
   private var trial: Speaker? = null
 
+  /** What [trial] says. One that was stopped has nothing more to tell. */
+  private var script: OneSentence? = null
+
   override fun definition() = ModuleDefinition {
     Name("Race")
 
@@ -31,6 +34,8 @@ class RaceModule : Module() {
 
     AsyncFunction("link") { address: String, key: String, session: String, code: String ->
       if (!isRacing()) {
+        endTrial()
+        linked.rest()
         RaceStore(context).link(address, key, session, code)
         // The one it had, if any.
         linked.leave()
@@ -41,7 +46,10 @@ class RaceModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("unlink") {
-      if (!isRacing()) linked.unlink()
+      if (!isRacing()) {
+        endTrial()
+        linked.unlink()
+      }
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("ask") { linked.ask() }.runOnQueue(Queues.MAIN)
@@ -52,6 +60,7 @@ class RaceModule : Module() {
       val store = RaceStore(context)
       if (!isRacing() && store.session != null) {
         endTrial()
+        linked.rest()
         store.begin()
         RaceService.start(context, resumed = false)
       }
@@ -64,7 +73,7 @@ class RaceModule : Module() {
         service.finish()
       } else if (store.running) {
         val rules = RaceRules(SystemClock.elapsedRealtime(), store.rules)
-        rules.finish()
+        rules.finish(SystemClock.elapsedRealtime())
         store.rules = rules.saved()
         store.end()
         note("stop", "why" to "asked, but it was already dead")
@@ -82,18 +91,12 @@ class RaceModule : Module() {
       if (!isRacing()) {
         endTrial()
         RaceStatus.trial = "speaking"
-        val script = OneSentence(TRIAL_TEXT) { how ->
-          RaceStatus.trial = how
-          // Posted: the voice is still telling it.
-          main.post(::endTrial)
-        }
-        trial = Speaker(context, script) { event, _, fields ->
-          // An engine that does not start, or that has no Spanish: it is not going to get better by waiting.
-          if (event == "voice" && fields.toMap()["ok"] == false) script.failed()
-        }
-        main.postDelayed(script::failed, OneSentence.LONGEST_MS)
+        say(TRIAL_TEXT, null, OneSentence.LONGEST_MS) { how -> RaceStatus.trial = how }
       }
     }.runOnQueue(Queues.MAIN)
+
+    // ▶ of a test cheer, and ■ while it sounds. He asks for it, so it also comes out of the phone's own speaker.
+    AsyncFunction("playTest") { id: Double -> playTest(id.toLong()) }.runOnQueue(Queues.MAIN)
 
     // --- what is seen ---
 
@@ -133,6 +136,7 @@ class RaceModule : Module() {
         "saver" to phone.isSaving,
         "plugged" to phone.battery().isPlugged,
         "trial" to RaceStatus.trial,
+        "cheers" to cheers(),
         "location" to null,
         "notices" to context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
         "exempt" to phone.isExempt,
@@ -189,9 +193,64 @@ class RaceModule : Module() {
 
   private fun isRacing() = RaceStatus.service != null || RaceStatus.starting
 
+  private fun say(text: String, cheer: Cheer?, longestMs: Long, then: (String) -> Unit) {
+    var mine: OneSentence? = null
+    val one = OneSentence(text, cheer) { how ->
+      if (script === mine) {
+        then(how)
+        // Posted: the voice is still telling it.
+        main.post { if (script === mine) endTrial() }
+      }
+    }
+    mine = one
+    script = one
+    trial = Speaker(context, one) { event, _, fields ->
+      // An engine that does not start, or that has no Spanish: it is not going to get better by waiting.
+      if (event == "voice" && fields.toMap()["ok"] == false) one.failed()
+    }
+    main.postDelayed(one::failed, longestMs)
+  }
+
+  private fun playTest(id: Long) {
+    if (isRacing()) return
+    val isStop = RaceStatus.playing == id
+    endTrial()
+    val cheer = RaceStatus.tests.firstOrNull { it.id == id }
+    if (isStop || cheer == null || !CheerSounds(context).has(id)) return
+    RaceStatus.playing = id
+    RaceStatus.unheard = null
+    say(cheer.say, cheer, OneSentence.LONGEST_MS + Speaker.LONGEST_SOUND_MS) { how -> if (how == "failed") RaceStatus.unheard = id }
+  }
+
+  /** The test cheers of «Antes de salir», as they are now. */
+  private fun cheers(): List<Map<String, Any>> {
+    val sounds = CheerSounds(context)
+    return RaceStatus.tests.map { cheer ->
+      mapOf(
+        "id" to cheer.id,
+        "who" to cheer.who,
+        "ms" to cheer.ms,
+        "made" to cheer.made,
+        "heard" to cheer.heard,
+        "is" to when {
+          RaceStatus.playing == cheer.id -> "playing"
+          !sounds.has(cheer.id) -> "coming"
+          RaceStatus.unheard == cheer.id -> "failed"
+          else -> "ready"
+        },
+      )
+    }
+  }
+
   private fun endTrial() {
     trial?.close()
     trial = null
+    // One that he stops in the middle has been heard too.
+    val id = RaceStatus.playing
+    val wasHeard = script?.begun == true && RaceStatus.unheard != id
+    script = null
+    RaceStatus.playing = null
+    if (id != null && wasHeard) linked.tested(id)
     if (RaceStatus.trial == "speaking") RaceStatus.trial = null
   }
 

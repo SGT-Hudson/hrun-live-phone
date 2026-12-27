@@ -3,6 +3,7 @@ import { Image, type ImageSourcePropType, Pressable, ScrollView, type ScrollView
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Row } from "./checklist.ts";
+import type { CheerLine } from "./cheers.ts";
 
 /** The product's own look: always light, read in full sun. Sizes grow with the phone's setting. */
 export const INK = "#0b0b0f";
@@ -110,6 +111,28 @@ export function CheckRow({ row, first, children }: { row: Row; first: boolean; c
   );
 }
 
+/** A sound to try: all of it is the button. The marks are drawn, because the phones make a coloured picture of the letter ▶. */
+export function PlayRow({ line: { title, text, wrong, button }, onPress }: { line: CheerLine; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={button === null}
+      accessibilityRole="button"
+      accessibilityLabel={`${button === "stop" ? "Parar" : "Oír"}: ${title}. ${text}`}
+      accessibilityState={{ disabled: button === null }}
+      style={({ pressed }) => [styles.button, styles.play, pressed && styles.pressed]}
+    >
+      <View style={[styles.disc, button === null && styles.off]}>
+        <View style={button === "stop" ? styles.stop : styles.triangle} />
+      </View>
+      <View style={styles.grow}>
+        <Say as="title">{title}</Say>
+        <Say as="sub" style={wrong && words.bad}>{text}</Say>
+      </View>
+    </Pressable>
+  );
+}
+
 export const words = StyleSheet.create({
   text: { fontFamily: "Rubik", fontSize: 16, lineHeight: 23, color: INK },
   h: { fontFamily: "Rubik", fontSize: 21, lineHeight: 26, fontWeight: "700", color: INK },
@@ -147,6 +170,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 11 },
   under: { flexDirection: "column", alignItems: "stretch" },
   line: { borderTopWidth: 1, borderTopColor: RULE },
+  play: { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 12, minHeight: 58, paddingHorizontal: 10 },
+  disc: { width: 36, height: 36, borderRadius: 18, backgroundColor: INK, alignItems: "center", justifyContent: "center" },
+  // Its middle is a little to the right of its box's.
+  triangle: { marginLeft: 3, borderTopWidth: 7, borderBottomWidth: 7, borderLeftWidth: 12, borderTopColor: "transparent", borderBottomColor: "transparent", borderLeftColor: "#fff" },
+  stop: { width: 12, height: 12, borderRadius: 2, backgroundColor: "#fff" },
   what: { flexDirection: "row", gap: 12 },
   beside: { flex: 1 },
   mark: { width: 22, height: 22, marginTop: 1 },

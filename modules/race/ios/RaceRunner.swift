@@ -39,8 +39,11 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   /// The call under way and its number. A late answer to an earlier one is not its.
   private var call: URLSessionTask?
   private var number = 0
-  /// How many reports it carries.
-  private var told = 0
+  /// What it carries.
+  private var told = Told(reports: [], cheers: [])
+  private lazy var fetch = CheerFetch(RaceStore.sounds) { [weak self] in self?.onSound($0, $1, $2) }
+  /// The cheers that the log already has.
+  private var listed = Set<Int>()
   private var nextTurn: DispatchWorkItem?
 
   private var turnedAt = 0
@@ -71,13 +74,13 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   /// «Terminar».
   func stop() {
     if running {
-      saving { rules.finish() }
+      saving { rules.finish(at: BootClock.elapsed()) }
       store.end()
       log?.write("stop", ["why": "asked", "s": serverTime()])
       shut()
     } else if store.running {
       let rules = RaceRules(at: BootClock.elapsed(), saved: store.rules)
-      rules.finish()
+      rules.finish(at: BootClock.elapsed())
       store.rules = rules.saved()
       store.end()
       note("stop", ["why": "asked, but it was already dead"])
@@ -100,6 +103,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     guard running else { return }
     log?.write("tap", ["is": minutes > 0 ? "mute" : "unmute", "minutes": minutes])
     saving { minutes > 0 ? rules.mute(at: BootClock.elapsed(), ms: minutes * 60_000) : rules.unmute() }
+    if minutes > 0 { speaker?.hush() }
     speaker?.wake()
   }
 
@@ -153,13 +157,14 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     answeredAt = now
     batteryAt = 0
     savedRules = Data()
+    listed = []
 
     log?.write(resumed ? "restart" : "start", ["variant": store.variant.rawValue])
     log?.write("phone", [
       "model": "Apple \(UIDevice.current.model)", "system": Phone.system, "app": Phone.version, "saver": Phone.isSaving,
     ])
-    rules = RaceRules(at: now, saved: store.rules) { [weak self] in
-      self?.log?.write("done", ["id": $0.id, "state": $0.state, "lag": $0.lag])
+    rules = RaceRules(at: now, saved: store.rules) { [weak self] report, isCheer in
+      self?.log?.write("done", [isCheer ? "cheer" : "id": report.id, "state": report.state, "lag": report.lag])
     }
     RaceStatus.shared.change {
       $0.racing = true
@@ -175,7 +180,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   }
 
   private func makeSpeaker() -> Speaker {
-    Speaker(variant: store.variant, script: self) { [weak self] event, speech, fields in self?.onVoice(event, speech, fields) }
+    Speaker(variant: store.variant, script: self, sounds: RaceStore.sounds) { [weak self] event, speech, fields in self?.onVoice(event, speech, fields) }
   }
 
   private func stayAwake() {
@@ -222,13 +227,11 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     exchange = exchange ?? store.exchange()
     guard let exchange else {
       if store.isKeyLost { return over(.unlinked, "no key") }
-      told = 0
       return onOutcome(.failed("no key yet"))
     }
-    let reports = rules.batch()
-    told = reports.count
+    told = rules.batch()
     let status = Phone.status(running: true, music: speaker?.music ?? false)
-    call = exchange.ask(Exchange.body(since: rules.since, reports: reports, status: status)) { [weak self] outcome in
+    call = exchange.ask(Exchange.body(since: rules.since, told: told, status: status)) { [weak self] outcome in
       self?.onAnswered(outcome, mine)
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.longestS) { [weak self] in
@@ -256,9 +259,11 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
       if code == 400 { rules.settled(told) }
     case let .failed(why):
       log?.write("req", ["ok": false, "ms": at - turnedAt, "why": why])
+    case .sound, .tooBig: break
     }
     if case .answered = outcome {} else { RaceStatus.shared.change { $0.answers = false } }
     save()
+    if case .answered = outcome { bring(fresh: true) }
     changeVoice()
     speaker?.wake()
     loopEndedAt = BootClock.elapsed()
@@ -272,7 +277,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   private func onAnswer(_ answer: Answer, _ at: Int) {
     let since = rules.since
     rules.answered(sent: turnedAt, at: at, answer)
-    rules.settled(told)
+    rules.settled(told, answer)
     let server = rules.serverTime(at: at)
     if RaceStatus.shared.read().answeredAt == nil { log?.write("base", ["last": since ?? answer.last, "every": rules.every, "s": server]) }
     log?.write("req", ["ok": true, "ms": at - turnedAt, "last": answer.last, "s": server])
@@ -282,6 +287,12 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
         log?.write("msg", ["id": message.id, "p": message.p, "k": message.k, "made": message.made, "s": server])
       }
     }
+    if let list = answer.cheers {
+      RaceStore.sounds.keepOnly(rules.kept())
+      for cheer in list where !cheer.test && listed.insert(cheer.id).inserted {
+        log?.write("cheer", ["cheer": cheer.id, "made": cheer.made, "ms": cheer.ms, "s": server])
+      }
+    }
     answeredAt = at
     RaceStatus.shared.change {
       $0.answeredAt = at
@@ -289,6 +300,42 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
       $0.answers = true
     }
     answer.session.map(store.describe)
+  }
+
+  // MARK: - The sounds of the cheers
+
+  /// Asks for the next one that is missing. None is announced before its sound is on the phone.
+  private func bring(fresh: Bool) {
+    for cheer in rules.toFetch() where RaceStore.sounds.has(cheer.id) { rules.fetched(cheer.id) }
+    if let exchange { fetch.go(exchange, rules.toFetch(), fresh: fresh) }
+  }
+
+  private func onSound(_ cheer: Cheer, _ outcome: Outcome, _ ms: Int) {
+    guard running else { return }
+    let isWhole = RaceStore.sounds.has(cheer.id)
+    if isWhole { rules.fetched(cheer.id) }
+    var why: String?
+    var isLost = false
+    switch outcome {
+    case let .status(code): why = "HTTP \(code)"
+    case let .failed(kind):
+      why = kind
+      isLost = true
+    case .tooBig:
+      why = "too big"
+      rules.unusable(cheer.id)
+    case .sound, .answered: break
+    }
+    if isWhole || why != nil {
+      log?.write("sound", ["cheer": cheer.id, "ok": why == nil, "ms": ms, "bytes": RaceStore.sounds.size(cheer.id), "why": why])
+    }
+    if case .status(401) = outcome { return over(.unlinked) }
+    if case .status(410) = outcome { return over(.over) }
+    if case .status(404) = outcome { rules.gone(cheer.id) }
+    save()
+    // Without coverage the others would not come either, and on a slow line the race's own calls go first.
+    if !isLost, ms < CheerFetch.quickMs { bring(fresh: false) }
+    speaker?.wake()
   }
 
   /// Before anything sounds: an app that dies goes on from there.
@@ -318,7 +365,11 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
 
   func ended() { saving { rules.ended(at: BootClock.elapsed()) } }
 
-  func failed() { saving { rules.failed() } }
+  func failed() { saving { rules.failed(at: BootClock.elapsed()) } }
+
+  func stopped() { saving { rules.stopped(at: BootClock.elapsed()) } }
+
+  func isCheerNext() -> Bool { rules.isCheerNext(at: BootClock.elapsed(), speaker: isSpeaker) }
 
   private func saving<T>(_ what: () -> T) -> T {
     defer { save() }
@@ -328,7 +379,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
   private func onVoice(_ event: String, _ speech: Speech?, _ fields: [String: Any?]) {
     voice.told(event, ok: fields["ok"] as? Bool, why: fields["why"] as? String)
     RaceStatus.shared.change { $0.voiceFails = voice.isBroken }
-    let own: [String: Any?] = ["id": speech?.message?.id, "what": speech?.what.rawValue, "s": serverTime()]
+    let own: [String: Any?] = ["id": speech?.message?.id, "cheer": speech?.cheer?.id, "what": speech?.what.rawValue, "s": serverTime()]
     log?.write(event, fields.merging(own) { _, new in new })
   }
 
@@ -354,7 +405,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
       DispatchQueue.main.async { self?.letGo() }
     }
     self.goodbye = goodbye
-    goodbye.speaker = Speaker(variant: store.variant, script: goodbye) { [weak self] event, _, fields in
+    goodbye.speaker = Speaker(variant: store.variant, script: goodbye, sounds: RaceStore.sounds) { [weak self] event, _, fields in
       self?.log?.write(event, fields.merging(["what": "goodbye"]) { _, new in new })
     }
     goodbye.speaker?.wake()
@@ -385,6 +436,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     nextTurn?.cancel()
     call?.cancel()
     call = nil
+    fetch.stop()
     speaker?.close()
     speaker = nil
     exchange = nil
@@ -437,6 +489,7 @@ final class RaceRunner: NSObject, CLLocationManagerDelegate, Script {
     // The nearest thing to "the screen was locked" that iOS tells, and only on a phone with a code.
     on(UIApplication.protectedDataWillBecomeUnavailableNotification) { $0.log?.write("screen", ["is": "off"]) }
     on(UIApplication.protectedDataDidBecomeAvailableNotification) { $0.log?.write("screen", ["is": "unlocked"]) }
+    on(AVAudioSession.routeChangeNotification) { if $0.running, $0.isSpeaker { $0.speaker?.unplugged() } }
     on(.NSProcessInfoPowerStateDidChange) { $0.log?.write("saver", ["on": Phone.isSaving]) }
     network.pathUpdateHandler = { [weak self] path in
       let kind = path.status != .satisfied ? "none" : path.usesInterfaceType(.wifi) ? "wifi" : "mobile"
