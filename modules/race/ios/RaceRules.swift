@@ -241,7 +241,7 @@ final class RaceRules {
   }
 
   private func arrived(_ message: Message, at: Int, now: Int) {
-    // The warning at 50 m is the oldest one's, also when he is slow and its minute is over. It goes before any cheer by itself.
+    // The warning at 50 m is the oldest one's, also when he is slow and its wait is over. It goes before any cheer by itself.
     holds.removeAll { at - $0 >= Self.holdMs }
     if message.k == Self.near200 { holds.append(at + Self.holdMs) }
     if message.k == Self.near50, !holds.isEmpty { holds.removeFirst() }
@@ -579,8 +579,8 @@ final class RaceRules {
   private static let mostTries = 3
   /// From the end of a cheer to the next one.
   private static let cheerGapMs = 20_000
-  /// From the warning at 200 m to the one at 50, at 6:40 the kilometre.
-  private static let holdMs = 60_000
+  /// From the warning at 200 m to the one at 50, at 10:00 the kilometre.
+  private static let holdMs = 90_000
   /// The server takes 200 at a time and forgets the rest.
   private static let batchSize = 100
 

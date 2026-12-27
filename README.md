@@ -79,14 +79,15 @@ on the phone and the player has opened it, away from the main thread and in 5 s 
 because it is somebody's voice on the phone's own speaker; «Silenciar» in the middle stops it too, and it counts as heard. «Repetir»
 repeats the last message, never a cheer.
 
-None begins in the 60 s after a warning that somebody waits at 200 m: the one at 50 m is worth 10 s, and a cheer would take its place.
+None begins in the 90 s after a warning that somebody waits at 200 m: the one at 50 m is worth 10 s, and a cheer would take its place.
 The wait ends as soon as that one is said or is late. A cheer that sounds already is not cut. The server tells the two warnings
 apart in `k`: `200m` and `50m`.
 
 Each try of a cheer is counted and saved before its file is opened, so one that closes the app is left at the third, and told as 3. The
-headphones, «Silenciar», a call or another app that stop it while it is announced are not a try: it waits.
+headphones, «Silenciar» or a call that stop it while it is announced are not a try: it waits. Another app that takes the audio then is one, or
+it could be announced without end.
 
-**Their sound comes in pieces** of 16 KB (`?from=`), and what has come stays, also if the line is cut in the middle of a piece
+**Their sound comes in pieces** of 8 KB (`?from=`), and what has come stays, also if the line is cut in the middle of a piece
 or the app is closed. After a piece that took 2 s or
 more, the next one waits for an answer of the race: on a slow line a whole recording left no room for those calls. Each piece says
 what it is a piece of (`X-Cheer-Of`, the length and a hash of the whole): if that changes, it starts again. One that fails because of the line

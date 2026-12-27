@@ -207,7 +207,7 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
   fun tested(id: Long) = reportCheer(id, SAID)
 
   private fun arrived(message: Message, at: Long, now: Long) {
-    // The warning at 50 m is the oldest one's, also when he is slow and its minute is over. It goes before any cheer by itself.
+    // The warning at 50 m is the oldest one's, also when he is slow and its wait is over. It goes before any cheer by itself.
     holds.removeAll { at - it >= HOLD_MS }
     when (message.k) {
       NEAR_200 -> holds += at + HOLD_MS
@@ -549,8 +549,8 @@ class RaceRules(at: Long, saved: JSONObject? = null, private val onReport: (Repo
     /** From the end of a cheer to the next one. */
     private const val CHEER_GAP_MS = 20_000L
 
-    /** From the warning at 200 m to the one at 50, at 6:40 the kilometre. */
-    private const val HOLD_MS = 60_000L
+    /** From the warning at 200 m to the one at 50, at 10:00 the kilometre. */
+    private const val HOLD_MS = 90_000L
 
     /** The server takes 200 at a time and forgets the rest. */
     private const val BATCH = 100

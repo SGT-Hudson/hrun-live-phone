@@ -332,7 +332,9 @@ class Speaker(
   private fun play() {
     main.removeCallbacks(giveUp)
     // Not lost: it is announced again after the call.
-    if (phone.isInCall || focusTaken) return stopSound("interrupted")
+    if (phone.isInCall) return stopSound("interrupted")
+    // Nor now, but it is a try: an app that took the audio each time would have it announced without end.
+    if (focusTaken) return failSound("focus taken")
     // Written down before the first sound: if the app dies in the middle, it does not sound twice.
     script.began()
     playingSince = SystemClock.elapsedRealtime()
